@@ -9,3 +9,5 @@ Webpage
 [pdf_reader](https://netnk.github.io/Webpage/pdf_reader.html)<br />
 [pdf_reader2](https://netnk.github.io/Webpage/pdf_reader2.html)<br />
 [book-cover-finder](https://netnk.github.io/Webpage/book-cover-finder.html)<br />
+[aes-test](https://netnk.github.io/Webpage/aes-test.html)<br />
+[book-cover-batch](https://netnk.github.io/Webpage/book-cover-batch.html)<br />
