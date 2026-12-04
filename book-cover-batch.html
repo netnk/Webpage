@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>書封批次產生器 | Excel 匯入</title>
+<style>
+  :root{
+    --bg:#0f1115;
+    --panel:#181c23;
+    --panel-2:#21262f;
+    --line:#2e353f;
+    --text:#e8eaed;
+    --muted:#9aa4b2;
+    --accent:#6ea8fe;
+    --accent-strong:#3d7dfa;
+    --ok:#3ddc97;
+    --warn:#ffcc66;
+    --danger:#ff6b6b;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:"Inter","Noto Sans TC",system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, #1d2a45 0%, transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, #2a1d3f 0%, transparent 55%),
+      var(--bg);
+    color:var(--text);
+    min-height:100vh;
+    padding:28px 20px 64px;
+  }
+  .wrap{width:min(1180px,100%);margin:0 auto;display:grid;gap:22px}
+  header h1{margin:0 0 6px;font-size:clamp(1.4rem,3vw,1.9rem);letter-spacing:.02em}
+  header p{margin:0;color:var(--muted);font-size:.93rem;line-height:1.65}
+
+  .card{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--line);
+    border-radius:18px;
+    padding:22px;
+    box-shadow:0 18px 40px -24px #000;
+  }
+  .card h2{
+    margin:0 0 14px;
+    font-size:1.02rem;
+    letter-spacing:.04em;
+    color:#dbe1ea;
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  }
+  .card h2 .badge{
+    font-size:.72rem;font-weight:700;letter-spacing:.06em;
+    background:#2a3341;color:#9db4d8;border-radius:999px;padding:3px 9px;
+  }
+
+  /* ---------- 上傳區 ---------- */
+  .dropzone{
+    position:relative;
+    display:grid;
+    place-items:center;
+    gap:8px;
+    text-align:center;
+    padding:34px 20px;
+    border:2px dashed #39424f;
+    border-radius:14px;
+    background:#11151b;
+    transition:border-color .18s, background .18s;
+    cursor:pointer;
+  }
+  .dropzone:hover{border-color:#4a5768;background:#131922}
+  .dropzone:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+  .dropzone.is-over{
+    border-color:var(--accent);
+    background:#152034;
+  }
+  .dropzone .icon{font-size:1.9rem;line-height:1}
+  .dropzone .dz-title{font-weight:600;font-size:.98rem}
+  .dropzone .dz-sub{color:var(--muted);font-size:.83rem;line-height:1.6}
+  .dropzone input[type="file"]{
+    position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;
+    font-size:0;
+  }
+  .file-info{
+    margin-top:12px;font-size:.85rem;color:var(--ok);
+    display:none;
+  }
+  .file-info.show{display:block}
+  .file-info.err{color:var(--danger)}
+
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  button{
+    font-family:inherit;font-size:.92rem;font-weight:600;
+    border-radius:11px;border:1px solid transparent;
+    padding:11px 18px;cursor:pointer;
+    transition:transform .12s ease, background .18s, border-color .18s, opacity .18s;
+  }
+  button:active:not(:disabled){transform:translateY(1px)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn-primary{
+    background:linear-gradient(180deg,var(--accent),var(--accent-strong));
+    color:#08131f;
+  }
+  .btn-primary:hover:not(:disabled){opacity:.92}
+  .btn-ghost{background:transparent;color:#c7cdd8;border-color:var(--line)}
+  .btn-ghost:hover:not(:disabled){background:#21262f;border-color:#3c4552}
+  button:disabled{opacity:.4;cursor:not-allowed}
+
+  /* ---------- 進度 ---------- */
+  .progress-wrap{margin-top:16px;display:none}
+  .progress-wrap.show{display:block}
+  .progress-track{
+    height:10px;border-radius:999px;background:#11151b;
+    border:1px solid var(--line);overflow:hidden;
+  }
+  .progress-bar{
+    height:100%;width:0%;
+    background:linear-gradient(90deg,var(--accent-strong),var(--accent));
+    border-radius:999px;
+    transition:width .18s linear;
+  }
+  .progress-text{
+    margin:8px 0 0;font-size:.82rem;color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
+
+  /* ---------- 表格 ---------- */
+  .table-scroll{
+    overflow:auto;max-height:62vh;
+    border:1px solid var(--line);border-radius:12px;
+  }
+  table{border-collapse:collapse;width:100%;font-size:.85rem;min-width:640px}
+  caption{
+    text-align:left;padding:10px 12px;color:var(--muted);
+    font-size:.8rem;caption-side:top;
+  }
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #262d37;vertical-align:middle}
+  thead th{
+    position:sticky;top:0;z-index:1;
+    background:#1c222b;color:#aab6c6;
+    font-weight:600;font-size:.78rem;letter-spacing:.05em;
+    text-transform:uppercase;white-space:nowrap;
+  }
+  tbody tr:hover{background:#1b212a}
+  tbody tr:last-child td{border-bottom:none}
+  td.idx{color:#6d7887;font-variant-numeric:tabular-nums;width:1%}
+  td.title-cell{font-weight:600;color:#eef2f8;max-width:230px}
+  td .sub{display:block;color:#7d8797;font-weight:400;font-size:.78rem}
+  .thumb{
+    width:48px;height:64px;border-radius:5px;display:block;
+    background:#0d1014;border:1px solid #333c48;object-fit:cover;
+  }
+  .pill{
+    display:inline-block;font-size:.72rem;font-weight:700;
+    padding:3px 9px;border-radius:999px;white-space:nowrap;
+  }
+  .pill.ok{background:rgb(61 220 151 / .14);color:var(--ok)}
+  .pill.pending{background:rgb(154 164 178 / .14);color:var(--muted)}
+  .pill.err{background:rgb(255 107 107 / .14);color:var(--danger)}
+
+  .empty-state{
+    padding:40px 20px;text-align:center;color:#69737f;font-size:.9rem;line-height:1.7;
+  }
+  .empty-state strong{display:block;color:#8b96a5;font-size:1rem;margin-bottom:4px}
+
+  .status{margin:12px 0 0;font-size:.85rem;color:var(--muted);min-height:1.2em}
+  .status.ok{color:var(--ok)}
+  .status.err{color:var(--danger)}
+
+  .sr-only{
+    position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+    overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;
+  }
+  .tips{margin:14px 0 0;padding-left:18px;color:var(--muted);font-size:.8rem;line-height:1.8}
+  .tips code{
+    background:#11151b;border:1px solid var(--line);border-radius:5px;
+    padding:1px 6px;font-size:.78rem;color:#a8c4e8;
+  }
+  @media (max-width:640px){
+    .card{padding:18px}
+    .dropzone{padding:26px 14px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📚 書封批次產生器</h1>
+    <p>上傳 Excel（.xlsx / .xls / .csv），第一列為標題列，需包含「書名」「作者」「出版社」欄位。系統會逐筆用 Canvas 產生 900×1200 的書封，完成後可一鍵打包下載所有 .jpg。</p>
+  </header>
+
+  <!-- 匯入 -->
+  <section class="card" aria-labelledby="import-title">
+    <h2 id="import-title">① 匯入資料 <span class="badge">EXCEL / CSV</span></h2>
+
+    <label class="dropzone" id="dropzone" for="file-input">
+      <span class="icon" aria-hidden="true">📄</span>
+      <span class="dz-title">拖曳 Excel 檔案到這裡，或點擊選擇檔案</span>
+      <span class="dz-sub">支援 .xlsx、.xls、.csv　·　欄位名稱：書名 / 作者 / 出版社</span>
+      <input type="file" id="file-input" accept=".xlsx,.xls,.csv" aria-describedby="file-info">
+    </label>
+
+    <p class="file-info" id="file-info" role="status" aria-live="polite"></p>
+
+    <ul class="tips">
+      <li>欄位名稱可用：<code>書名</code> <code>作者</code> <code>出版社</code>（或英文 <code>title</code> <code>author</code> <code>publisher</code>）</li>
+      <li>「書名」「作者」為必填；缺漏的列會標示為錯誤並略過</li>
+      <li>沒有檔案？<button type="button" id="load-sample" class="btn-ghost" style="padding:4px 10px;font-size:.8rem">載入示範資料</button></li>
+    </ul>
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-track" role="progressbar" id="progressbar"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+           aria-label="書封產生進度">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+      <p class="progress-text" id="progress-text"></p>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary" id="btn-generate" disabled>
+        🎨 批次產生書封
+      </button>
+      <button type="button" class="btn-ghost" id="btn-reset" disabled>
+        ✕ 清除資料
+      </button>
+    </div>
+  </section>
+
+  <!-- 清單 -->
+  <section class="card" aria-labelledby="list-title">
+    <h2 id="list-title">② 書單與預覽 <span class="badge" id="count-badge">0 筆</span></h2>
+
+    <div id="empty-state" class="empty-state">
+      <strong>尚未匯入資料</strong>
+      請上傳 Excel 檔案，或載入示範資料試試看。
+    </div>
+
+    <div class="table-scroll" id="table-wrap" hidden>
+      <table>
+        <caption>每筆資料會產生一張 3:4 書封，風格依書名自動決定，同名書籍風格一致。</caption>
+        <thead>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col">書名</th>
+            <th scope="col">作者</th>
+            <th scope="col">出版社</th>
+            <th scope="col">書封</th>
+            <th scope="col">狀態</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn-primary" id="btn-download" disabled>
+        ⬇ 下載全部 .jpg
+      </button>
+      <button type="button" class="btn-ghost" id="btn-download-one" disabled>
+        ⬇ 只下載選取的第一張
+      </button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </section>
+</div>
+
+<!-- SheetJS：解析 Excel -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const fileInput   = document.getElementById("file-input");
+  const dropzone    = document.getElementById("dropzone");
+  const fileInfo    = document.getElementById("file-info");
+  const tbody       = document.getElementById("tbody");
+  const tableWrap   = document.getElementById("table-wrap");
+  const emptyState  = document.getElementById("empty-state");
+  const countBadge  = document.getElementById("count-badge");
+  const btnGen      = document.getElementById("btn-generate");
+  const btnReset    = document.getElementById("btn-reset");
+  const btnDownload = document.getElementById("btn-download");
+  const btnDownload1= document.getElementById("btn-download-one");
+  const statusEl    = document.getElementById("status");
+  const progressWrap= document.getElementById("progress-wrap");
+  const progressBar = document.getElementById("progress-bar");
+  const progressBarEl = document.getElementById("progressbar");
+  const progressText= document.getElementById("progress-text");
+  const loadSample  = document.getElementById("load-sample");
+
+  const W = 900, H = 1200;
+
+  /** 每筆資料：{ title, author, publisher, status, blob, url, err } */
+  let rows = [];
+  let generating = false;
+
+  /* ================= 顏色 / 花紋工具 ================= */
+  function makeRng(seed) {
+    let s = Math.floor(seed * 1e9) % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => (s = s * 16807 % 2147483647) / 2147483647;
+  }
+  function hashString(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0) / 4294967295;
+  }
+  const hsl = (h, s, l, a = 1) =>
+    a === 1 ? `hsl(${h} ${s}% ${l}%)` : `hsl(${h} ${s}% ${l}% / ${a})`;
+
+  function drawPattern(ctx, rng, hue, variant) {
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.strokeStyle = hsl(hue + 30, 60, 88);
+    ctx.fillStyle   = hsl(hue + 30, 60, 88);
+
+    if (variant === 0) {                       // 斜線
+      ctx.lineWidth = 2;
+      for (let x = -H; x < W + H; x += 34) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke();
+      }
+    } else if (variant === 1) {                // 圓點網格
+      const step = 46, r = 3 + rng() * 3;
+      for (let y = step / 2; y < H; y += step) {
+        const off = (Math.floor(y / step) % 2) * step / 2;
+        for (let x = step / 2; x < W; x += step) {
+          ctx.beginPath(); ctx.arc(x + off, y, r, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else if (variant === 2) {                // 同心圓
+      ctx.lineWidth = 2;
+      const cx = W * (0.3 + rng() * 0.4), cy = H * (0.2 + rng() * 0.3);
+      for (let r = 40; r < Math.max(W, H) * 1.1; r += 34) {
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      }
+    } else if (variant === 3) {                // 三角
+      const step = 90;
+      for (let y = 0; y < H; y += step) {
+        for (let x = 0; x < W; x += step) {
+          if (rng() > 0.55) {
+            ctx.beginPath();
+            ctx.moveTo(x, y + step); ctx.lineTo(x + step / 2, y);
+            ctx.lineTo(x + step, y + step); ctx.closePath(); ctx.stroke();
+          }
+        }
+      }
+    } else if (variant === 4) {                // 波浪
+      ctx.lineWidth = 3;
+      for (let y = 40; y < H; y += 52) {
+        ctx.beginPath();
+        for (let x = 0; x <= W; x += 12) {
+          const yy = y + Math.sin((x / W) * Math.PI * 4) * 16;
+          x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+      }
+    } else {                                   // 十字網格
+      ctx.lineWidth = 2;
+      const step = 56;
+      for (let y = step; y < H; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      for (let x = step; x < W; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function wrapText(ctx, text, maxWidth, font) {
+    ctx.font = font;
+    const lines = [];
+    let line = "";
+    for (const ch of String(text).replace(/\s+/g, " ").trim()) {
+      const test = line + ch;
+      if (ctx.measureText(test).width > maxWidth && line !== "") {
+        lines.push(line);
+        line = ch === " " ? "" : ch;
+      } else line = test;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  /* ================= 繪製單張書封 ================= */
+  function renderCover(canvas, title, author, publisher, seed) {
+    const ctx = canvas.getContext("2d");
+    const rng = makeRng(seed);
+    const hue  = Math.floor(rng() * 360);
+    const hue2 = (hue + 40 + rng() * 120) % 360;
+    const variant = Math.floor(rng() * 6);
+    const layout  = Math.floor(rng() * 3);
+    const dark    = rng() > 0.45;
+
+    ctx.clearRect(0, 0, W, H);
+
+    const g = ctx.createLinearGradient(0, 0, W * (0.6 + rng() * 0.8), H);
+    if (dark) {
+      g.addColorStop(0, hsl(hue, 45 + rng() * 20, 20));
+      g.addColorStop(1, hsl(hue2, 50 + rng() * 25, 8));
+    } else {
+      g.addColorStop(0, hsl(hue, 55, 88));
+      g.addColorStop(1, hsl(hue2, 45, 70));
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    drawPattern(ctx, rng, hue, variant);
+
+    const glow = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, H * 0.8);
+    glow.addColorStop(0, hsl(hue, 60, dark ? 60 : 100, dark ? 0.10 : 0.35));
+    glow.addColorStop(1, hsl(hue, 60, 50, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = dark ? "rgba(255,255,255,.28)" : "rgba(0,0,0,.28)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(38, 38, W - 76, H - 76);
+
+    const ink     = dark ? "#f4f6fb" : "#14181f";
+    const inkSoft = dark ? "rgba(244,246,251,.78)" : "rgba(20,24,31,.72)";
+    ctx.textAlign = layout === 2 ? "left" : "center";
+    ctx.textBaseline = "alphabetic";
+
+    const margin = 90, maxTextW = W - margin * 2;
+    const anchorX = layout === 2 ? margin : W / 2;
+
+    // 書名
+    let titleFs = 104, titleLines = [];
+    do {
+      titleFs -= 4;
+      titleLines = wrapText(ctx, title,
+        maxTextW, `700 ${titleFs}px "Noto Serif TC","Microsoft JhengHei",serif`);
+    } while (titleLines.length > 4 && titleFs > 40);
+    const titleFont = `700 ${titleFs}px "Noto Serif TC","Microsoft JhengHei",serif`;
+    const lineH = titleFs * 1.32;
+    const blockH = titleLines.length * lineH;
+
+    let titleTop;
+    if (layout === 0)      titleTop = H / 2 - blockH / 2 + titleFs;
+    else if (layout === 1) titleTop = H * 0.30;
+    else                   titleTop = H * 0.34;
+
+    ctx.font = titleFont;
+    ctx.fillStyle = ink;
+    ctx.shadowColor = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.55)";
+    ctx.shadowBlur = 18;
+    titleLines.forEach((ln, i) => ctx.fillText(ln, anchorX, titleTop + i * lineH));
+    ctx.shadowBlur = 0;
+
+    // 分隔線
+    const dividerY = titleTop + (titleLines.length - 1) * lineH + titleFs * 0.9;
+    const dw = Math.min(240, maxTextW * 0.45);
+    ctx.strokeStyle = dark ? "rgba(255,255,255,.55)" : "rgba(20,24,31,.5)";
+    ctx.lineWidth = 2;
+    const dx = layout === 2 ? margin : W / 2 - dw / 2;
+    ctx.beginPath(); ctx.moveTo(dx, dividerY); ctx.lineTo(dx + dw, dividerY); ctx.stroke();
+
+    // 作者
+    let aFs = 46, aLines = [];
+    do {
+      aFs -= 2;
+      aLines = wrapText(ctx, author,
+        maxTextW * 0.9, `500 ${aFs}px "Noto Serif TC","Microsoft JhengHei",serif`);
+    } while (aLines.length > 2 && aFs > 22);
+    ctx.font = `500 ${aFs}px "Noto Serif TC","Microsoft JhengHei",serif`;
+    ctx.fillStyle = inkSoft;
+    const aStartY = dividerY + aFs + 26;
+    aLines.forEach((ln, i) => ctx.fillText(ln, anchorX, aStartY + i * aFs * 1.35));
+
+    // 出版社
+    if (publisher && publisher.trim()) {
+      ctx.font = `500 34px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+      ctx.fillStyle = dark ? "rgba(255,255,255,.62)" : "rgba(20,24,31,.6)";
+      ctx.textAlign = "center";
+      ctx.fillText(publisher.trim(), W / 2, H - 74);
+    }
+
+    // 角標
+    ctx.font = "600 22px Inter,sans-serif";
+    ctx.fillStyle = dark ? "rgba(255,255,255,.4)" : "rgba(20,24,31,.4)";
+    ctx.textAlign = "left";
+    ctx.fillText("BOOK COVER", 62, H - 48);
+  }
+
+  /* ================= 檔案 / 表格處理 ================= */
+  function setFileInfo(msg, isErr) {
+    fileInfo.textContent = msg;
+    fileInfo.classList.toggle("show", !!msg);
+    fileInfo.classList.toggle("err", !!isErr);
+  }
+
+  const FIELD_ALIASES = {
+    title:     ["書名", "书名", "title", "book", "書籍", "書", "名稱"],
+    author:    ["作者", "author", "writer", "著者"],
+    publisher: ["出版社", "publisher", "press", "出版", "發行", "发行"]
+  };
+
+  function pickColumn(headerRow) {
+    const map = {};
+    const norm = (v) => String(v ?? "").trim().toLowerCase();
+    const heads = headerRow.map(norm);
+    for (const [key, aliases] of Object.entries(FIELD_ALIASES)) {
+      let idx = -1;
+      for (const alias of aliases) {
+        idx = heads.indexOf(alias.toLowerCase());
+        if (idx !== -1) break;
+      }
+      if (idx === -1) {
+        // 模糊比對：包含關鍵字
+        idx = heads.findIndex((h) => h && aliases.some((a) => h.includes(a.toLowerCase())));
+      }
+      map[key] = idx;
+    }
+    return map;
+  }
+
+  function parseWorkbook(wb) {
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    if (!sheet) throw new Error("找不到工作表");
+
+    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, defval: "" });
+    if (!matrix.length) throw new Error("工作表是空的");
+
+    const headerRow = matrix[0];
+    const map = pickColumn(headerRow);
+
+    if (map.title === -1 || map.author === -1) {
+      throw new Error("找不到「書名」或「作者」欄位，請確認第一列欄位名稱");
+    }
+
+    const out = [];
+    for (let i = 1; i < matrix.length; i++) {
+      const r = matrix[i];
+      const get = (k) => (map[k] === -1 ? "" : String(r[map[k]] ?? "").trim());
+      const title = get("title");
+      const author = get("author");
+      const publisher = get("publisher");
+      if (!title && !author && !publisher) continue;   // 空列略過
+
+      out.push({
+        title, author, publisher,
+        status: (!title || !author) ? "err" : "pending",
+        errMsg: !title ? "缺少書名" : (!author ? "缺少作者" : ""),
+        blob: null, url: null
+      });
+    }
+    if (!out.length) throw new Error("沒有讀到任何資料列");
+    return out;
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+      setFileInfo("檔案格式不支援，請上傳 .xlsx / .xls / .csv", true);
+      return;
+    }
+    if (typeof XLSX === "undefined") {
+      setFileInfo("Excel 解析工具載入失敗，請確認網路連線後重新整理頁面", true);
+      return;
+    }
+
+    setFileInfo(`讀取中：${file.name} …`);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        const parsed = parseWorkbook(wb);
+        setRows(parsed);
+        const bad = parsed.filter(r => r.status === "err").length;
+        setFileInfo(
+          `✅ 已匯入 ${parsed.length} 筆資料` +
+          (bad ? `（其中 ${bad} 筆缺少必填欄位，會略過）` : "") +
+          `　來源：${file.name}`
+        );
+      } catch (err) {
+        setFileInfo("讀取失敗：" + (err && err.message ? err.message : "未知錯誤"), true);
+      }
+    };
+    reader.onerror = () => setFileInfo("檔案讀取失敗，請再試一次", true);
+    reader.readAsArrayBuffer(file);
+  }
+
+  function setRows(list) {
+    revokeUrls();
+    rows = list;
+    renderTable();
+    const valid = rows.filter(r => r.status !== "err").length;
+    btnGen.disabled = valid === 0;
+    btnReset.disabled = rows.length === 0;
+    btnDownload.disabled = true;
+    btnDownload1.disabled = true;
+    statusEl.textContent = "";
+    statusEl.className = "status";
+    progressWrap.classList.remove("show");
+  }
+
+  function revokeUrls() {
+    rows.forEach(r => { if (r.url) URL.revokeObjectURL(r.url); });
+  }
+
+  function renderTable() {
+    tbody.textContent = "";
+    const n = rows.length;
+    countBadge.textContent = `${n} 筆`;
+    emptyState.hidden = n > 0;
+    tableWrap.hidden = n === 0;
+
+    rows.forEach((row, i) => {
+      const tr = document.createElement("tr");
+
+      const tdIdx = document.createElement("td");
+      tdIdx.className = "idx";
+      tdIdx.textContent = i + 1;
+
+      const tdTitle = document.createElement("td");
+      tdTitle.className = "title-cell";
+      tdTitle.textContent = row.title || "（未填）";
+
+      const tdAuthor = document.createElement("td");
+      tdAuthor.textContent = row.author || "（未填）";
+
+      const tdPub = document.createElement("td");
+      tdPub.textContent = row.publisher || "—";
+
+      const tdThumb = document.createElement("td");
+      const thumb = document.createElement("img");
+      thumb.className = "thumb";
+      thumb.alt = row.title ? `《${row.title}》書封縮圖` : "書封縮圖";
+      thumb.hidden = true;
+      tdThumb.appendChild(thumb);
+
+      const tdStatus = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill " + (row.status === "err" ? "err"
+                               : row.status === "done" ? "ok" : "pending");
+      pill.textContent = row.status === "err" ? (row.errMsg || "資料不完整")
+                       : row.status === "done" ? "完成"
+                       : "待產生";
+      tdStatus.appendChild(pill);
+
+      tr.append(tdIdx, tdTitle, tdAuthor, tdPub, tdThumb, tdStatus);
+      tbody.appendChild(tr);
+      row._tr = tr;
+      row._pill = pill;
+      row._thumb = thumb;
+    });
+  }
+
+  function updateRowUI(row) {
+    if (row._pill) {
+      row._pill.className = "pill " + (row.status === "err" ? "err"
+                                : row.status === "done" ? "ok" : "pending");
+      row._pill.textContent = row.status === "err" ? (row.errMsg || "資料不完整")
+                            : row.status === "done" ? "完成"
+                            : "待產生";
+    }
+    if (row._thumb && row.url) {
+      row._thumb.src = row.url;
+      row._thumb.hidden = false;
+    }
+  }
+
+  /* ================= 批次產生 ================= */
+  function safeName(str, fallback) {
+    const s = String(str || "").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 40);
+    return s || fallback;
+  }
+
+  function makeCoverBlob(row, index) {
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+
+    const seed = row.seed ?? hashString(row.title + "|" + row.author);
+    row.seed = seed;
+    renderCover(canvas, row.title, row.author, row.publisher, seed);
+
+    // 先鋪白底，避免 JPG 透明區變黑
+    const out = document.createElement("canvas");
+    out.width = W; out.height = H;
+    const octx = out.getContext("2d");
+    octx.fillStyle = "#ffffff";
+    octx.fillRect(0, 0, W, H);
+    octx.drawImage(canvas, 0, 0);
+
+    return new Promise((resolve, reject) => {
+      out.toBlob((blob) => blob ? resolve(blob) : reject(new Error("toBlob 失敗")),
+                 "image/jpeg", 0.92);
+    });
+  }
+
+  function updateProgress(done, total) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    progressBar.style.width = pct + "%";
+    progressBarEl.setAttribute("aria-valuenow", String(pct));
+    progressText.textContent = `已產生 ${done} / ${total} 張（${pct}%）`;
+  }
+
+  async function generateAll() {
+    if (generating) return;
+    const targets = rows.filter(r => r.status !== "err");
+    if (!targets.length) return;
+
+    generating = true;
+    btnGen.disabled = true;
+    btnReset.disabled = true;
+    btnDownload.disabled = true;
+    btnDownload1.disabled = true;
+    progressWrap.classList.add("show");
+    updateProgress(0, targets.length);
+    statusEl.className = "status";
+    statusEl.textContent = "正在產生書封…";
+
+    let done = 0, failed = 0;
+
+    for (const row of targets) {
+      row.status = "pending";
+      updateRowUI(row);
+      try {
+        if (row.url) { URL.revokeObjectURL(row.url); row.url = null; }
+        const blob = await makeCoverBlob(row, done);
+        row.blob = blob;
+        row.url = URL.createObjectURL(blob);
+        row.status = "done";
+        row.fileName = `cover_${String(rows.indexOf(row) + 1).padStart(3, "0")}_${safeName(row.title, "book")}.jpg`;
+      } catch (err) {
+        row.status = "err";
+        row.errMsg = "產生失敗";
+        failed++;
+      }
+      updateRowUI(row);
+      done++;
+      updateProgress(done, targets.length);
+      // 讓瀏覽器有喘息空間，避免長任務卡住 UI
+      if (done % 3 === 0) await new Promise(r => setTimeout(r, 0));
+    }
+
+    generating = false;
+    btnGen.disabled = false;
+    btnReset.disabled = false;
+
+    const okCount = targets.filter(r => r.status === "done").length;
+    btnDownload.disabled = okCount === 0;
+    btnDownload1.disabled = okCount === 0;
+
+    statusEl.className = okCount ? "status ok" : "status err";
+    statusEl.textContent = okCount
+      ? `✅ 完成 ${okCount} 張書封` + (failed ? `，${failed} 張失敗` : "") + "，可下載圖檔"
+      : "❌ 沒有成功產生任何書封，請再試一次";
+  }
+
+  /* ================= 下載 ================= */
+  function triggerDownload(url, name) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  btnDownload.addEventListener("click", () => {
+    const done = rows.filter(r => r.blob);
+    if (!done.length) return;
+    done.forEach((row, i) => {
+      const url = row.url || URL.createObjectURL(row.blob);
+      setTimeout(() => triggerDownload(url, row.fileName || `cover_${i + 1}.jpg`), i * 180);
+    });
+    statusEl.className = "status ok";
+    statusEl.textContent = `⬇ 開始下載 ${done.length} 個檔案（瀏覽器可能會詢問是否允許多重下載）`;
+  });
+
+  btnDownload1.addEventListener("click", () => {
+    const row = rows.find(r => r.blob);
+    if (!row) return;
+    triggerDownload(row.url, row.fileName || "cover.jpg");
+    statusEl.className = "status ok";
+    statusEl.textContent = `⬇ 已下載 ${row.fileName}`;
+  });
+
+  /* ================= 事件綁定 ================= */
+  fileInput.addEventListener("change", () => {
+    handleFile(fileInput.files && fileInput.files[0]);
+  });
+
+  ["dragenter", "dragover"].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("is-over");
+    });
+  });
+  ["dragleave", "drop"].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("is-over");
+    });
+  });
+  dropzone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    handleFile(f);
+  });
+
+  btnGen.addEventListener("click", generateAll);
+
+  btnReset.addEventListener("click", () => {
+    revokeUrls();
+    rows = [];
+    renderTable();
+    btnGen.disabled = true;
+    btnReset.disabled = true;
+    btnDownload.disabled = true;
+    btnDownload1.disabled = true;
+    setFileInfo("");
+    progressWrap.classList.remove("show");
+    statusEl.className = "status";
+    statusEl.textContent = "";
+    fileInput.value = "";
+  });
+
+  loadSample.addEventListener("click", () => {
+    setRows([
+      { title: "百年孤寂", author: "加布列·賈西亞·馬奎斯", publisher: "皇冠文化", status: "pending" },
+      { title: "挪威的森林", author: "村上春樹", publisher: "時報出版", status: "pending" },
+      { title: "人類大歷史", author: "哈拉瑞", publisher: "天下文化", status: "pending" },
+      { title: "異鄉人", author: "卡繆", publisher: "麥田出版", status: "pending" },
+      { title: "深度工作力", author: "卡爾·紐波特", publisher: "", status: "pending" },
+      { title: "被討厭的勇氣", author: "岸見一郎、古賀史健", publisher: "究竟出版", status: "pending" }
+    ]);
+    setFileInfo("已載入示範資料（6 筆），可直接按「批次產生書封」");
+  });
+})();
+</script>
+</body>
+</html>
