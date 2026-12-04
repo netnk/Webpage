@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AesEncryptHelper 測試</title>
+<style>
+  body{font-family:system-ui,"Microsoft JhengHei",sans-serif;max-width:760px;margin:24px auto;padding:0 16px;color:#222;background:#fafafa}
+  h1{font-size:20px}
+  fieldset{border:1px solid #ccc;border-radius:8px;margin:16px 0;background:#fff}
+  legend{font-weight:600;padding:0 6px}
+  label{display:block;margin:8px 0 4px;font-size:14px}
+  input,textarea,select{width:100%;box-sizing:border-box;padding:8px;font-family:Consolas,monospace;font-size:14px;border:1px solid #bbb;border-radius:6px}
+  textarea{min-height:80px}
+  button{margin:8px 8px 0 0;padding:8px 16px;border:0;border-radius:6px;background:#2563eb;color:#fff;font-size:14px;cursor:pointer}
+  button.sec{background:#555}
+  .row{display:flex;gap:12px}.row>div{flex:1}
+  .note{font-size:13px;color:#666;margin-top:6px}
+  .err{color:#b91c1c;font-size:14px;margin-top:6px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>AesEncryptHelper (AES-CBC / PKCS7) 測試</h1>
+
+<fieldset>
+  <legend>Key / IV</legend>
+  <label>月份(模擬 DateTime.Now.ToString 的 MM)</label>
+  <select id="month"></select>
+  <div class="row">
+    <div><label>Key (UTF-8)</label><input id="key"></div>
+    <div><label>IV (UTF-8)</label><input id="iv"></div>
+  </div>
+  <div class="note" id="info"></div>
+  <div class="note">
+    原程式格式字串 "YYMMDD" / "DDMMYY":.NET 的年、日是小寫 yy、dd,大寫 YY、DD 不是格式符號,會被原樣輸出。
+    因此實際 Key = "webauthkeyYY" + 月份 + "DD",IV = "webauthkeyDD" + 月份 + "YY",只隨「月份」改變(各 16 bytes,AES-128)。
+    你也可以直接手動改上面的 Key / IV。
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>加密</legend>
+  <label>明文</label>
+  <textarea id="plain">Hello 你好</textarea>
+  <button id="enc">加密 →</button>
+  <label>密文 (Base64)</label>
+  <textarea id="cipher"></textarea>
+  <button id="dec" class="sec">← 解密</button>
+  <div class="err" id="err"></div>
+</fieldset>
+
+<script>
+const $ = id => document.getElementById(id);
+const pad2 = n => String(n).padStart(2, "0");
+
+// 月份下拉
+for (let m = 1; m <= 12; m++) {
+  const o = document.createElement("option");
+  o.value = m; o.textContent = pad2(m);
+  $("month").appendChild(o);
+}
+$("month").value = new Date().getMonth() + 1;
+
+function deriveKeyIv() {
+  const mm = pad2($("month").value);
+  $("key").value = "webauthkey" + "YY" + mm + "DD";
+  $("iv").value  = "webauthkey" + "DD" + mm + "YY";
+  updateInfo();
+}
+function updateInfo() {
+  const enc = new TextEncoder();
+  $("info").textContent =
+    `Key bytes: ${enc.encode($("key").value).length}(需 16/24/32),IV bytes: ${enc.encode($("iv").value).length}(需 16)`;
+}
+$("month").addEventListener("change", deriveKeyIv);
+$("key").addEventListener("input", updateInfo);
+$("iv").addEventListener("input", updateInfo);
+deriveKeyIv();
+
+const b64enc = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64dec = s => Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0));
+
+async function getKey(usage) {
+  const enc = new TextEncoder();
+  const keyBytes = enc.encode($("key").value);
+  const iv = enc.encode($("iv").value);
+  if (![16, 24, 32].includes(keyBytes.length)) throw new Error("Key 長度必須是 16/24/32 bytes,目前 " + keyBytes.length);
+  if (iv.length !== 16) throw new Error("IV 長度必須是 16 bytes,目前 " + iv.length);
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-CBC", false, [usage]);
+  return { key, iv };
+}
+
+$("enc").onclick = async () => {
+  $("err").textContent = "";
+  try {
+    const text = $("plain").value;
+    if (!text) { $("cipher").value = ""; return; }
+    const { key, iv } = await getKey("encrypt");
+    const ct = await crypto.subtle.encrypt({ name: "AES-CBC", iv }, key, new TextEncoder().encode(text));
+    $("cipher").value = b64enc(ct);
+  } catch (e) { $("err").textContent = "加密失敗:" + e.message; }
+};
+
+$("dec").onclick = async () => {
+  $("err").textContent = "";
+  try {
+    const text = $("cipher").value;
+    if (!text) { $("plain").value = ""; return; }
+    const { key, iv } = await getKey("decrypt");
+    const pt = await crypto.subtle.decrypt({ name: "AES-CBC", iv }, key, b64dec(text));
+    $("plain").value = new TextDecoder().decode(pt);
+  } catch (e) { $("err").textContent = "解密失敗(Key/IV 不符或密文錯誤):" + e.message; }
+};
+</script>
+</body>
+</html>
