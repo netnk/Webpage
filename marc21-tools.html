@@ -1,0 +1,2514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圖書館 ISO-2709 (MARC21 / CMARC) 編目解析與編輯器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        .font-mono-code {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        /* 自訂捲軸美化 */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .iso-us {
+            color: #f59e0b;
+            font-weight: 700;
+        }
+        .iso-rs {
+            color: #38bdf8;
+            font-weight: 700;
+        }
+        .iso-gs {
+            color: #f43f5e;
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 (Top Header) -->
+    <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md">
+        <div class="max-w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- 品牌標題 -->
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 p-2 rounded-xl shadow-inner">
+                    <i data-lucide="library" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
+                        <span>ISO-2709 機讀編目解析與編輯工作站</span>
+                        <span class="text-[11px] font-mono-code bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">MARC21 / CMARC</span>
+                    </h1>
+                    <p class="text-xs text-slate-400 hidden sm:block">支援二進位位元組精準解析、欄位/分欄自由增刪改複製、批次處理與模擬預覽</p>
+                </div>
+            </div>
+
+            <!-- 操作按鈕群 -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- 編碼選擇 -->
+                <div class="flex items-center bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+                    <span class="text-slate-400 mr-1.5">字元編碼:</span>
+                    <select id="charsetSelect" class="bg-transparent text-white font-mono-code font-semibold focus:outline-none cursor-pointer">
+                        <option value="utf-8" class="bg-slate-900 text-white">UTF-8</option>
+                        <option value="big5" class="bg-slate-900 text-white">Big5</option>
+                    </select>
+                </div>
+
+                <!-- 匯入檔案 -->
+                <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+                    <i data-lucide="upload" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>匯入 ISO-2709</span>
+                    <input type="file" id="fileInput" accept=".mrc,.iso,.2709,.txt,.dat,*" class="hidden">
+                </label>
+
+                <!-- 載入範例 -->
+                <button type="button" id="btnLoadSample" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>載入範例</span>
+                </button>
+
+                <!-- 新增書目 -->
+                <button type="button" id="btnNewRecord" class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition">
+                    <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                    <span>新增書目</span>
+                </button>
+
+                <!-- 批次處理開關 -->
+                <button type="button" id="btnToggleBatch" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition">
+                    <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                    <span>批次處理</span>
+                </button>
+
+                <!-- 復原 Undo -->
+                <button type="button" id="btnUndo" disabled class="bg-slate-800 disabled:opacity-40 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition" title="復原上一步變更 (Ctrl+Z)">
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5 text-sky-400"></i>
+                    <span class="hidden md:inline">復原</span>
+                    <span id="undoCountBadge" class="font-mono-code text-[10px] bg-slate-700 px-1.5 rounded-full">0</span>
+                </button>
+
+                <!-- 匯出檔案 -->
+                <button type="button" id="btnExport" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow transition">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>匯出 ISO-2709</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 訊息提示列 (Toast / Status Banner) -->
+    <div id="toastContainer" class="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+    <!-- 批次處理工作台 Modal / Drawer -->
+    <div id="batchModal" class="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs hidden flex items-center justify-center p-3 sm:p-6">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+            <!-- Modal Header -->
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="layers" class="w-5 h-5 text-amber-400"></i>
+                    <div>
+                        <h2 class="text-sm sm:text-base font-bold">批次處理工作台 (Batch Processing Engine)</h2>
+                        <p class="text-[11px] text-slate-400">針對已勾選書目進行批次新增、修改、刪除或複製欄位，支援模擬預覽與一鍵復原</p>
+                    </div>
+                </div>
+                <button type="button" id="btnCloseBatch" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- 目標書目範圍與快速勾選列 -->
+            <div class="bg-slate-50 border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="font-bold text-slate-700 flex items-center gap-1">
+                        <i data-lucide="check-square" class="w-4 h-4 text-indigo-600"></i>
+                        已勾選書目: <span id="batchSelectedCount" class="font-mono-code text-indigo-700 font-bold">0</span> / <span id="batchTotalCount" class="font-mono-code">0</span>
+                    </span>
+                    <button type="button" id="batchSelectAllBtn" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-md font-semibold text-slate-700">全選</button>
+                    <button type="button" id="batchClearSelBtn" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-md font-semibold text-slate-700">取消全選</button>
+                </div>
+
+                <!-- 快速條件勾選 -->
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span class="text-slate-500 font-medium">快速條件勾選:</span>
+                    <input type="text" id="quickSelectTag" maxlength="3" placeholder="欄號 (如 650)" class="font-mono-code w-24 border border-slate-300 rounded-md px-2 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <input type="text" id="quickSelectKeyword" placeholder="包含關鍵字..." class="w-32 sm:w-40 border border-slate-300 rounded-md px-2 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <button type="button" id="btnQuickSelectApply" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-md font-semibold">勾選符合</button>
+                </div>
+            </div>
+
+            <!-- 批次功能分頁 -->
+            <div class="border-b border-slate-200 bg-white px-5 flex flex-wrap gap-1">
+                <button type="button" data-batch-tab="add" class="batch-tab-btn py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-indigo-600 text-indigo-700 flex items-center gap-1.5">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i> 批次新增
+                </button>
+                <button type="button" data-batch-tab="modify" class="batch-tab-btn py-3 px-4 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5">
+                    <i data-lucide="pencil-ruler" class="w-4 h-4"></i> 批次修改
+                </button>
+                <button type="button" data-batch-tab="delete" class="batch-tab-btn py-3 px-4 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i> 批次刪除
+                </button>
+                <button type="button" data-batch-tab="copy" class="batch-tab-btn py-3 px-4 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5">
+                    <i data-lucide="copy" class="w-4 h-4"></i> 批次複製欄位
+                </button>
+            </div>
+
+            <!-- 批次表單與模擬預覽主體 -->
+            <div class="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- 左側設定區 (7 cols) -->
+                <div class="lg:col-span-7 space-y-4">
+
+                    <!-- ==================== TAB 1: 批次新增 ==================== -->
+                    <div id="batchPanelAdd" class="space-y-4">
+                        <div class="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                            <button type="button" id="batchAddModeField" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs">批次新增整個欄位</button>
+                            <button type="button" id="batchAddModeSubfield" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">於現有欄位補加分欄</button>
+                        </div>
+
+                        <!-- 子模式 A: 批次新增整個欄位 -->
+                        <div id="batchAddFieldBox" class="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">欄位代碼 (Tag) *</label>
+                                    <input type="text" id="batchAddTag" maxlength="3" value="500" placeholder="如 500, 900" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">指標 1</label>
+                                    <input type="text" id="batchAddInd1" maxlength="1" value="#" placeholder="# 代表空白" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">指標 2</label>
+                                    <input type="text" id="batchAddInd2" maxlength="1" value="#" placeholder="# 代表空白" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">分欄代碼 1</label>
+                                    <input type="text" id="batchAddSf1Code" maxlength="1" value="a" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">分欄內容 1 *</label>
+                                    <input type="text" id="batchAddSf1Val" placeholder="輸入批次新增的欄位內容..." class="text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">分欄代碼 2 (選填)</label>
+                                    <input type="text" id="batchAddSf2Code" maxlength="1" placeholder="如 b, x" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">分欄內容 2 (選填)</label>
+                                    <input type="text" id="batchAddSf2Val" placeholder="選填第二分欄內容..." class="text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+
+                            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                                <input type="checkbox" id="batchAddSkipIfTagExists" class="rounded text-indigo-600">
+                                <span>若書目中已存在該欄位代碼，則跳過不重複新增</span>
+                            </label>
+                        </div>
+
+                        <!-- 子模式 B: 於現有欄位補加分欄 -->
+                        <div id="batchAddSubfieldBox" class="hidden space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">目標現有欄位 *</label>
+                                    <input type="text" id="batchAddTargetFieldTag" maxlength="3" value="852" placeholder="如 852, 245" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">新增分欄代碼 *</label>
+                                    <input type="text" id="batchAddNewSfCode" maxlength="1" value="h" placeholder="如 h, c, 9" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">分欄內容 *</label>
+                                    <input type="text" id="batchAddNewSfVal" placeholder="輸入分欄值..." class="text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+                            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                                <input type="checkbox" id="batchAddSkipIfSubExists" class="rounded text-indigo-600">
+                                <span>若該欄位已包含相同分欄代碼，則跳過</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- ==================== TAB 2: 批次修改 ==================== -->
+                    <div id="batchPanelModify" class="hidden space-y-4">
+                        <div class="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                            <button type="button" id="batchModModeText" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs">內容尋找 / 取代 / 前後綴</button>
+                            <button type="button" id="batchModModeMeta" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">批次修改欄號或指標</button>
+                        </div>
+
+                        <!-- 子模式 A: 內容尋找/取代 -->
+                        <div id="batchModTextBox" class="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">限定欄位 (留空=全部)</label>
+                                    <input type="text" id="batchModTag" maxlength="3" placeholder="如 245, 650" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">限定分欄 (留空=全部)</label>
+                                    <input type="text" id="batchModSfCode" maxlength="1" placeholder="如 a, b" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">處理模式</label>
+                                    <select id="batchModOpType" class="text-xs font-semibold w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+                                        <option value="replace">尋找並取代 (文字)</option>
+                                        <option value="regex">正規表達式取代 (Regex)</option>
+                                        <option value="prefix">在內容開頭加上前綴</option>
+                                        <option value="suffix">在內容結尾加上後綴</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">尋找字串 / Regex Pattern</label>
+                                    <input type="text" id="batchModFind" placeholder="要尋找的文字或正規表示式..." class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">取代為 / 前綴 / 後綴文字</label>
+                                    <input type="text" id="batchModReplace" placeholder="新內容或前後綴文字..." class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 子模式 B: 修改欄號或指標 -->
+                        <div id="batchModMetaBox" class="hidden space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">來源欄位代碼 *</label>
+                                    <input type="text" id="batchMetaSrcTag" maxlength="3" placeholder="如 260" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">新欄位代碼 (留空不改欄號)</label>
+                                    <input type="text" id="batchMetaNewTag" maxlength="3" placeholder="如 264" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">新指標 1 (留空不改)</label>
+                                    <input type="text" id="batchMetaInd1" maxlength="1" placeholder="# 空白" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">新指標 2 (留空不改)</label>
+                                    <input type="text" id="batchMetaInd2" maxlength="1" placeholder="# 空白" class="font-mono-code text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== TAB 3: 批次刪除 ==================== -->
+                    <div id="batchPanelDelete" class="hidden space-y-4">
+                        <div class="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                            <button type="button" id="batchDelModeField" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-rose-700 shadow-xs">批次刪除整個欄位</button>
+                            <button type="button" id="batchDelModeSubfield" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900">批次刪除特定分欄</button>
+                        </div>
+
+                        <!-- 子模式 A: 刪除欄位 -->
+                        <div id="batchDelFieldBox" class="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">要刪除的欄位代碼 (Tag) *</label>
+                                    <input type="text" id="batchDelTag" maxlength="3" placeholder="如 900, 590" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">限定包含關鍵字 (留空=全部刪除)</label>
+                                    <input type="text" id="batchDelKeyword" placeholder="選填：僅刪除含此字之欄位" class="text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 子模式 B: 刪除分欄 -->
+                        <div id="batchDelSubfieldBox" class="hidden space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">目標欄位代碼 *</label>
+                                    <input type="text" id="batchDelSfTargetTag" maxlength="3" placeholder="如 245, 650" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">要刪除的分欄代碼 *</label>
+                                    <input type="text" id="batchDelSfCode" maxlength="1" placeholder="如 c, x" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">限定分欄內容含 (選填)</label>
+                                    <input type="text" id="batchDelSfKeyword" placeholder="留空=刪除該代碼" class="text-sm w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+                                </div>
+                            </div>
+                            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer bg-rose-50 p-2.5 rounded-lg border border-rose-200">
+                                <input type="checkbox" id="batchDelEmptyParentField" checked class="rounded text-rose-600">
+                                <span>若刪除分欄後，該資料欄位已無任何剩餘分欄，則一併移除整個空欄位</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- ==================== TAB 4: 批次複製欄位 ==================== -->
+                    <div id="batchPanelCopy" class="hidden space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">來源欄位代碼 (Source Tag) *</label>
+                                <input type="text" id="batchCopySrcTag" maxlength="3" value="245" placeholder="例如 245, 260, 650" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">目標新欄位代碼 (Target Tag) *</label>
+                                <input type="text" id="batchCopyDstTag" maxlength="3" value="246" placeholder="例如 246, 264, 900" class="font-mono-code font-bold text-sm w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">僅複製分欄 (留空全複製)</label>
+                                <input type="text" id="batchCopySubCodes" placeholder="如 ab (排除 c)" class="font-mono-code text-xs w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">目標指標 1 (留空沿用)</label>
+                                <input type="text" id="batchCopyDstInd1" maxlength="1" placeholder="沿用或 # 空白" class="font-mono-code text-xs w-full border border-slate-300 rounded-lg px-2.5 py-2 text-center bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">目標指標 2 (留空沿用)</label>
+                                <input type="text" id="batchCopyDstInd2" maxlength="1" placeholder="沿用或 # 空白" class="font-mono-code text-xs w-full border border-slate-300 rounded-lg px-2.5 py-2 text-center bg-white">
+                            </div>
+                        </div>
+
+                        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer bg-indigo-50/70 p-2.5 rounded-lg border border-indigo-200">
+                            <input type="checkbox" id="batchCopySkipIfExists" class="rounded text-indigo-600">
+                            <span>若書目中已存在目標欄位代碼，則跳過不重複複製</span>
+                        </label>
+                    </div>
+
+                </div>
+
+                <!-- 右側模擬預覽區 (Dry-Run Preview, 5 cols) -->
+                <div class="lg:col-span-5 flex flex-col bg-slate-900 text-slate-100 rounded-xl overflow-hidden border border-slate-800 min-h-[260px]">
+                    <div class="px-3.5 py-2.5 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
+                        <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                            <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+                            模擬預覽明細 (Dry-Run)
+                        </span>
+                        <span id="batchDryRunSummary" class="font-mono-code text-[11px] text-slate-300">尚未模擬</span>
+                    </div>
+                    <div id="batchDryRunLog" class="flex-1 p-3 font-mono-code text-xs space-y-1.5 overflow-y-auto text-slate-300">
+                        <div class="text-slate-500">點擊下方「模擬預覽影響」檢視即將變更的書目與欄位明細...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div class="text-xs text-slate-500">
+                    提示：執行批次變更前建議先模擬預覽；若套用後不符預期，可隨時點擊頂部「復原」還原。
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <button type="button" id="btnBatchDryRun" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+                        <i data-lucide="eye" class="w-4 h-4 text-amber-400"></i>
+                        <span>模擬預覽影響</span>
+                    </button>
+                    <button type="button" id="btnBatchApply" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>正式套用批次變更</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主工作區 (3 欄響應式佈局) -->
+    <main class="flex-1 max-w-full w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左欄：書目紀錄清單 (3 cols) -->
+        <section class="lg:col-span-3 bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col max-h-[calc(100vh-5.5rem)] lg:sticky lg:top-16">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                        <i data-lucide="book-open" class="w-4 h-4 text-indigo-600"></i>
+                        書目紀錄清單
+                    </h2>
+                    <p class="text-[11px] text-slate-500">共 <span id="recordCountLabel" class="font-mono-code font-bold text-indigo-600">0</span> 筆紀錄</p>
+                </div>
+                <div class="flex items-center gap-1">
+                    <button type="button" id="btnSelectAllSidebar" class="text-[11px] px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 font-medium">全選</button>
+                    <button type="button" id="btnClearSelSidebar" class="text-[11px] px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 font-medium">清選</button>
+                </div>
+            </div>
+
+            <!-- 搜尋篩選 -->
+            <div class="p-2.5 border-b border-slate-100 bg-white">
+                <div class="relative">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="recordSearchInput" placeholder="搜尋題名、控制號、ISBN 或欄號..." class="w-full text-xs pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            </div>
+
+            <!-- 書目清單容器 -->
+            <div id="recordListContainer" class="flex-1 overflow-y-auto divide-y divide-slate-100"></div>
+        </section>
+
+        <!-- 中欄：單筆書目欄位與分欄編輯器 (5 cols) -->
+        <section class="lg:col-span-5 bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                        <i data-lucide="file-edit" class="w-4 h-4 text-indigo-600"></i>
+                        單筆編目編輯器
+                    </h2>
+                    <span id="currentRecordBadge" class="text-[11px] font-mono-code bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-semibold">#1</span>
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                    <button type="button" id="btnDuplicateRecord" class="text-xs bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition" title="複製整筆書目">
+                        <i data-lucide="copy" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span>複製書目</span>
+                    </button>
+                    <button type="button" id="btnDeleteRecord" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition" title="刪除此筆書目">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>刪除書目</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 編輯器內容 -->
+            <div id="editorContainer" class="p-4 space-y-4"></div>
+        </section>
+
+        <!-- 右欄：即時 ISO-2709 結構與目錄預覽 (4 cols) -->
+        <section class="lg:col-span-4 bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden flex flex-col max-h-[calc(100vh-5.5rem)] lg:sticky lg:top-16">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <i data-lucide="code-2" class="w-4 h-4 text-indigo-600"></i>
+                    ISO-2709 即時結構預覽
+                </h2>
+                <div class="flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold">
+                    <button type="button" data-preview-tab="readable" class="preview-tab-btn px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-2xs">MARC 檢視</button>
+                    <button type="button" data-preview-tab="raw" class="preview-tab-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">控制字元</button>
+                    <button type="button" data-preview-tab="directory" class="preview-tab-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Directory</button>
+                </div>
+            </div>
+
+            <!-- 紀錄位元組統計列 -->
+            <div id="recordByteStats" class="px-4 py-2 bg-slate-900 text-slate-300 font-mono-code text-[11px] flex flex-wrap items-center justify-between gap-2 border-b border-slate-800">
+                <span>記錄長度: <strong class="text-emerald-400">0</strong> bytes</span>
+                <span>資料基址: <strong class="text-amber-300">00025</strong></span>
+                <span>欄位數: <strong class="text-sky-300">0</strong></span>
+            </div>
+
+            <!-- 預覽內容區 -->
+            <div id="previewContent" class="flex-1 overflow-y-auto p-3.5 bg-slate-950 text-slate-100 font-mono-code text-xs leading-relaxed"></div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾說明 -->
+    <footer class="bg-white border-t border-slate-200 px-4 py-2.5 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+        <div>
+            ISO-2709 分隔字元規範：<span class="font-mono-code text-amber-600 font-bold">0x1F (US 分欄識別)</span>、
+            <span class="font-mono-code text-sky-600 font-bold">0x1E (RS 欄位結束)</span>、
+            <span class="font-mono-code text-rose-600 font-bold">0x1D (GS 記錄結束)</span>
+        </div>
+        <div>
+            支援單筆與批次欄位/分欄新增、修改、刪除與複製 • 匯出時自動重算 Leader 與 Directory 位元組偏移量
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * =========================================================================
+         * 1. 全域狀態與常數 (Global State & Constants)
+         * =========================================================================
+         */
+        const CHAR_US = 0x1F; // Subfield delimiter (分欄識別字元)
+        const CHAR_RS = 0x1E; // Field terminator (欄位結束字元)
+        const CHAR_GS = 0x1D; // Record terminator (記錄結束字元)
+
+        const appState = {
+            records: [],           // 書目陣列 [{ id, selected, leader, fields }]
+            activeRecordId: null,  // 目前編輯中的書目 ID
+            searchQuery: '',       // 左側搜尋關鍵字
+            charset: 'utf-8',      // 'utf-8' 或 'big5'
+            previewTab: 'readable',// 'readable' | 'raw' | 'directory'
+            batchTab: 'add',       // 'add' | 'modify' | 'delete' | 'copy'
+            batchAddMode: 'field', // 'field' | 'subfield'
+            batchModMode: 'text',  // 'text' | 'meta'
+            batchDelMode: 'field', // 'field' | 'subfield'
+            undoStack: []          // 復原歷史紀錄堆疊 (最多保留 30 步)
+        };
+
+        // 產生唯一識別碼
+        function uid() {
+            return 'id_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+        }
+
+        // HTML 跳脫防 XSS
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // 顯示非阻塞提示訊息 (Toast)
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+
+            const styleMap = {
+                success: 'bg-emerald-900 text-emerald-100 border-emerald-700',
+                error: 'bg-rose-900 text-rose-100 border-rose-700',
+                warning: 'bg-amber-900 text-amber-100 border-amber-700',
+                info: 'bg-slate-900 text-slate-100 border-slate-700'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 ${styleMap[type] || styleMap.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 250);
+            }, 2800);
+        }
+
+        /**
+         * =========================================================================
+         * 2. 復原歷史紀錄管理 (Undo History Stack)
+         * =========================================================================
+         */
+        function pushUndoSnapshot(label = '編輯操作') {
+            try {
+                const snapshot = {
+                    label,
+                    records: JSON.parse(JSON.stringify(appState.records)),
+                    activeRecordId: appState.activeRecordId
+                };
+                appState.undoStack.push(snapshot);
+                if (appState.undoStack.length > 30) {
+                    appState.undoStack.shift();
+                }
+                updateUndoButtonUI();
+            } catch (err) {
+                console.error('建立復原快照失敗:', err);
+            }
+        }
+
+        function performUndo() {
+            if (appState.undoStack.length === 0) {
+                showToast('目前沒有可復原的操作紀錄', 'warning');
+                return;
+            }
+            try {
+                const last = appState.undoStack.pop();
+                appState.records = last.records;
+                appState.activeRecordId = last.activeRecordId || (appState.records[0] ? appState.records[0].id : null);
+                updateUndoButtonUI();
+                renderAll();
+                showToast(`已復原：${last.label}`, 'success');
+            } catch (err) {
+                console.error('復原失敗:', err);
+                showToast('復原操作發生錯誤', 'error');
+            }
+        }
+
+        function updateUndoButtonUI() {
+            const btn = document.getElementById('btnUndo');
+            const badge = document.getElementById('undoCountBadge');
+            if (btn) btn.disabled = appState.undoStack.length === 0;
+            if (badge) badge.textContent = String(appState.undoStack.length);
+        }
+
+        /**
+         * =========================================================================
+         * 3. 字元編碼轉換與 ISO-2709 二進位解析 / 建構引擎
+         * =========================================================================
+         */
+        function encodeText(str, charset = appState.charset) {
+            const text = String(str ?? '');
+            if (charset === 'big5') {
+                // 瀏覽器原生 TextEncoder 不支援 Big5 時，使用 UTF-8 作為安全回退並提示
+                try {
+                    if (typeof TextEncoder !== 'undefined') {
+                        return new TextEncoder().encode(text);
+                    }
+                } catch (e) {
+                    console.warn('Big5 編碼回退至 UTF-8:', e);
+                }
+            }
+            return new TextEncoder().encode(text);
+        }
+
+        function decodeBytes(uint8Array, charset = appState.charset) {
+            if (!uint8Array || uint8Array.length === 0) return '';
+            if (charset === 'big5') {
+                try {
+                    return new TextDecoder('big5', { fatal: false }).decode(uint8Array);
+                } catch (e) {
+                    // 若環境不支援 big5 decoder，回退至 utf-8
+                }
+            }
+            return new TextDecoder('utf-8', { fatal: false }).decode(uint8Array);
+        }
+
+        /**
+         * 解析 ISO-2709 二進位緩衝區 (支援單筆或多筆連續紀錄)
+         * @param {Uint8Array} buffer
+         * @param {string} charset
+         * @returns {Array} 解析後的書目陣列
+         */
+        function parseISO2709Buffer(buffer, charset = 'utf-8') {
+            const parsedRecords = [];
+            let offset = 0;
+
+            while (offset < buffer.length) {
+                // 跳過前導空白、換行或零位元組
+                while (offset < buffer.length && (buffer[offset] === 0x0A || buffer[offset] === 0x0D || buffer[offset] === 0x00 || buffer[offset] === 0x20)) {
+                    offset++;
+                }
+                if (offset + 24 > buffer.length) break;
+
+                // 讀取 24-byte Leader
+                const leaderBytes = buffer.slice(offset, offset + 24);
+                const leaderStr = new TextDecoder('ascii', { fatal: false }).decode(leaderBytes);
+
+                // 嘗試從 Leader[0..4] 取得紀錄長度；若非數字則搜尋下一個 0x1D
+                const lenMatch = leaderStr.slice(0, 5).match(/\d+/);
+                let recLength = lenMatch ? parseInt(lenMatch[0], 10) : 0;
+
+                // 尋找本筆紀錄的 0x1D (GS) 結尾位置
+                let gsIndex = -1;
+                const searchLimit = recLength > 24 && offset + recLength <= buffer.length ? offset + recLength : buffer.length;
+                for (let i = offset + 24; i < searchLimit; i++) {
+                    if (buffer[i] === CHAR_GS) {
+                        gsIndex = i;
+                        break;
+                    }
+                }
+                if (gsIndex === -1) {
+                    for (let i = offset + 24; i < buffer.length; i++) {
+                        if (buffer[i] === CHAR_GS) {
+                            gsIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                const recEnd = gsIndex !== -1 ? gsIndex : Math.min(buffer.length, recLength > 24 ? offset + recLength : buffer.length);
+                const recSlice = buffer.slice(offset, recEnd);
+
+                // 解析 Base Address of Data (Leader[12..16])
+                const baseAddrMatch = leaderStr.slice(12, 17).match(/\d+/);
+                let baseAddr = baseAddrMatch ? parseInt(baseAddrMatch[0], 10) : 24;
+
+                // 尋找 Directory 結尾 (0x1E)
+                let dirEnd = 24;
+                while (dirEnd < recSlice.length && recSlice[dirEnd] !== CHAR_RS) {
+                    dirEnd++;
+                }
+
+                const directoryEntries = [];
+                for (let d = 24; d + 12 <= dirEnd; d += 12) {
+                    const entryStr = new TextDecoder('ascii', { fatal: false }).decode(recSlice.slice(d, d + 12));
+                    const tag = entryStr.slice(0, 3);
+                    const fieldLen = parseInt(entryStr.slice(3, 7), 10) || 0;
+                    const fieldStart = parseInt(entryStr.slice(7, 12), 10) || 0;
+                    directoryEntries.push({ tag, fieldLen, fieldStart });
+                }
+
+                const dataStartOffset = dirEnd < recSlice.length && recSlice[dirEnd] === CHAR_RS
+                    ? dirEnd + 1
+                    : Math.max(dirEnd, baseAddr - offset);
+
+                const fields = [];
+                directoryEntries.forEach(entry => {
+                    const start = dataStartOffset + entry.fieldStart;
+                    const end = Math.min(recSlice.length, start + entry.fieldLen);
+                    let fieldBytes = recSlice.slice(start, end);
+
+                    // 移除尾端 0x1E
+                    if (fieldBytes.length > 0 && fieldBytes[fieldBytes.length - 1] === CHAR_RS) {
+                        fieldBytes = fieldBytes.slice(0, -1);
+                    }
+
+                    const isControl = /^00[0-9]$/.test(entry.tag);
+                    if (isControl) {
+                        fields.push({
+                            id: uid(),
+                            tag: entry.tag,
+                            isControl: true,
+                            value: decodeBytes(fieldBytes, charset)
+                        });
+                    } else {
+                        const ind1 = fieldBytes.length > 0 ? String.fromCharCode(fieldBytes[0]) : ' ';
+                        const ind2 = fieldBytes.length > 1 ? String.fromCharCode(fieldBytes[1]) : ' ';
+                        const bodyBytes = fieldBytes.length > 2 ? fieldBytes.slice(2) : new Uint8Array(0);
+                        const subfields = parseSubfieldsFromBytes(bodyBytes, charset);
+                        fields.push({
+                            id: uid(),
+                            tag: entry.tag,
+                            isControl: false,
+                            ind1,
+                            ind2,
+                            subfields
+                        });
+                    }
+                });
+
+                parsedRecords.push({
+                    id: uid(),
+                    selected: false,
+                    leader: padOrTrimLeader(leaderStr),
+                    fields
+                });
+
+                offset = gsIndex !== -1 ? gsIndex + 1 : recEnd;
+            }
+
+            return parsedRecords;
+        }
+
+        function parseSubfieldsFromBytes(bodyBytes, charset) {
+            const subfields = [];
+            let currentCode = null;
+            let currentChunks = [];
+
+            for (let i = 0; i < bodyBytes.length; i++) {
+                if (bodyBytes[i] === CHAR_US) {
+                    if (currentCode !== null) {
+                        subfields.push({
+                            id: uid(),
+                            code: currentCode,
+                            value: decodeBytes(concatUint8Arrays(currentChunks), charset)
+                        });
+                    }
+                    currentCode = i + 1 < bodyBytes.length ? String.fromCharCode(bodyBytes[i + 1]) : 'a';
+                    currentChunks = [];
+                    i += 1; // 跳過分欄代碼位元組
+                } else {
+                    if (currentCode === null) {
+                        // 0x1F 前若已有文字，歸入分欄 a
+                        currentCode = 'a';
+                    }
+                    currentChunks.push(new Uint8Array([bodyBytes[i]]));
+                }
+            }
+
+            if (currentCode !== null) {
+                subfields.push({
+                    id: uid(),
+                    code: currentCode,
+                    value: decodeBytes(concatUint8Arrays(currentChunks), charset)
+                });
+            }
+
+            if (subfields.length === 0) {
+                subfields.push({ id: uid(), code: 'a', value: '' });
+            }
+            return subfields;
+        }
+
+        function concatUint8Arrays(arrays) {
+            const totalLen = arrays.reduce((acc, arr) => acc + arr.length, 0);
+            const result = new Uint8Array(totalLen);
+            let pos = 0;
+            for (const arr of arrays) {
+                result.set(arr, pos);
+                pos += arr.length;
+            }
+            return result;
+        }
+
+        function padOrTrimLeader(leader) {
+            const clean = String(leader || '').replace(/[\r\n]/g, ' ');
+            if (clean.length === 24) return clean;
+            if (clean.length > 24) return clean.slice(0, 24);
+            return clean.padEnd(24, ' ');
+        }
+
+        /**
+         * 將單筆書目物件編碼為 ISO-2709 二進位資料與結構明細
+         * 自動計算 Directory 偏移量、Base Address 與 Leader 總長度
+         */
+        function buildISO2709Record(record, charset = appState.charset) {
+            const encodedFields = []; // { tag, bytes, length, startOffset }
+            let runningDataOffset = 0;
+
+            for (const field of record.fields || []) {
+                const tag = String(field.tag || '999').padEnd(3, '0').slice(0, 3);
+                const isControl = /^00[0-9]$/.test(tag) || field.isControl;
+                let contentBytes;
+
+                if (isControl) {
+                    const valStr = field.value !== undefined
+                        ? String(field.value)
+                        : (field.subfields || []).map(s => s.value).join(' ');
+                    contentBytes = encodeText(valStr, charset);
+                } else {
+                    const ind1Char = field.ind1 && field.ind1.length > 0 ? field.ind1[0] : ' ';
+                    const ind2Char = field.ind2 && field.ind2.length > 0 ? field.ind2[0] : ' ';
+                    const indBytes = new Uint8Array([
+                        ind1Char.charCodeAt(0) & 0x7F,
+                        ind2Char.charCodeAt(0) & 0x7F
+                    ]);
+
+                    const sfParts = [indBytes];
+                    for (const sf of field.subfields || []) {
+                        const codeChar = sf.code && sf.code.length > 0 ? sf.code[0] : 'a';
+                        sfParts.push(new Uint8Array([CHAR_US, codeChar.charCodeAt(0) & 0x7F]));
+                        sfParts.push(encodeText(sf.value || '', charset));
+                    }
+                    contentBytes = concatUint8Arrays(sfParts);
+                }
+
+                // 每個欄位結尾加上 0x1E (RS)
+                const fieldTotalBytes = concatUint8Arrays([contentBytes, new Uint8Array([CHAR_RS])]);
+                encodedFields.push({
+                    tag,
+                    bytes: fieldTotalBytes,
+                    length: fieldTotalBytes.length,
+                    startOffset: runningDataOffset
+                });
+                runningDataOffset += fieldTotalBytes.length;
+            }
+
+            // Directory: 每筆 12 bytes + 1 byte 0x1E 結尾
+            const directoryBytesLen = encodedFields.length * 12 + 1;
+            const baseAddress = 24 + directoryBytesLen;
+            const totalRecordLength = baseAddress + runningDataOffset + 1; // +1 for 0x1D (GS)
+
+            // 建構 Directory Bytes
+            const dirChunks = [];
+            const directoryTable = [];
+            for (const ef of encodedFields) {
+                const entryStr =
+                    ef.tag +
+                    String(ef.length).padStart(4, '0') +
+                    String(ef.startOffset).padStart(5, '0');
+                dirChunks.push(new TextEncoder().encode(entryStr));
+                directoryTable.push({
+                    tag: ef.tag,
+                    length: ef.length,
+                    startOffset: ef.startOffset,
+                    entryStr
+                });
+            }
+            dirChunks.push(new Uint8Array([CHAR_RS]));
+            const directoryBytes = concatUint8Arrays(dirChunks);
+
+            // 更新 Leader 00-04 (Record Length) 與 12-16 (Base Address)
+            const baseLeader = padOrTrimLeader(record.leader);
+            const lenStr = String(Math.min(totalRecordLength, 99999)).padStart(5, '0');
+            const baseStr = String(Math.min(baseAddress, 99999)).padStart(5, '0');
+            const updatedLeader =
+                lenStr +
+                baseLeader.slice(5, 12) +
+                baseStr +
+                baseLeader.slice(17, 24);
+
+            const leaderBytes = new TextEncoder().encode(updatedLeader);
+            const allFieldBytes = concatUint8Arrays(encodedFields.map(ef => ef.bytes));
+            const finalBytes = concatUint8Arrays([
+                leaderBytes,
+                directoryBytes,
+                allFieldBytes,
+                new Uint8Array([CHAR_GS])
+            ]);
+
+            return {
+                bytes: finalBytes,
+                leader: updatedLeader,
+                totalRecordLength: finalBytes.length,
+                baseAddress,
+                directoryTable
+            };
+        }
+
+        /**
+         * =========================================================================
+         * 4. 範例資料建構 (Sample MARC Records)
+         * =========================================================================
+         */
+        function createSampleRecords() {
+            return [
+                {
+                    id: uid(),
+                    selected: false,
+                    leader: '00742nam a2200205 i 4500',
+                    fields: [
+                        { id: uid(), tag: '001', isControl: true, value: 'TW-NCL-009812345' },
+                        { id: uid(), tag: '020', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '9789864319012' },
+                            { id: uid(), code: 'c', value: 'NT$450' }
+                        ]},
+                        { id: uid(), tag: '100', isControl: false, ind1: '1', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '林書豪' },
+                            { id: uid(), code: 'd', value: '1988-' }
+                        ]},
+                        { id: uid(), tag: '245', isControl: false, ind1: '1', ind2: '0', subfields: [
+                            { id: uid(), code: 'a', value: '圖書館數位典藏與機讀編目實務' },
+                            { id: uid(), code: 'b', value: 'ISO-2709 結構解析應用' },
+                            { id: uid(), code: 'c', value: '林書豪著' }
+                        ]},
+                        { id: uid(), tag: '260', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '臺北市' },
+                            { id: uid(), code: 'b', value: '書香文化出版' },
+                            { id: uid(), code: 'c', value: '2025' }
+                        ]},
+                        { id: uid(), tag: '650', isControl: false, ind1: ' ', ind2: '7', subfields: [
+                            { id: uid(), code: 'a', value: '圖書館自動化' },
+                            { id: uid(), code: 'x', value: '機讀編目格式' },
+                            { id: uid(), code: '2', value: 'lcsh' }
+                        ]},
+                        { id: uid(), tag: '852', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'b', value: '總館典藏室' },
+                            { id: uid(), code: 'h', value: '024.9' },
+                            { id: uid(), code: 'i', value: 'L735' }
+                        ]}
+                    ]
+                },
+                {
+                    id: uid(),
+                    selected: false,
+                    leader: '00688nam a2200193 i 4500',
+                    fields: [
+                        { id: uid(), tag: '001', isControl: true, value: 'TW-NCL-009812346' },
+                        { id: uid(), tag: '020', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '9789864319029' },
+                            { id: uid(), code: 'c', value: 'NT$520' }
+                        ]},
+                        { id: uid(), tag: '100', isControl: false, ind1: '1', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '陳雅婷' },
+                            { id: uid(), code: 'd', value: '1985-' }
+                        ]},
+                        { id: uid(), tag: '245', isControl: false, ind1: '1', ind2: '0', subfields: [
+                            { id: uid(), code: 'a', value: '資訊檢索與詮釋資料標準導論' },
+                            { id: uid(), code: 'c', value: '陳雅婷編著' }
+                        ]},
+                        { id: uid(), tag: '260', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '臺中市' },
+                            { id: uid(), code: 'b', value: '知書達理出版社' },
+                            { id: uid(), code: 'c', value: '2024' }
+                        ]},
+                        { id: uid(), tag: '650', isControl: false, ind1: ' ', ind2: '7', subfields: [
+                            { id: uid(), code: 'a', value: '詮釋資料' },
+                            { id: uid(), code: '2', value: 'lcsh' }
+                        ]},
+                        { id: uid(), tag: '852', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'b', value: '分館參考室' },
+                            { id: uid(), code: 'h', value: '025.04' },
+                            { id: uid(), code: 'i', value: 'C421' }
+                        ]}
+                    ]
+                },
+                {
+                    id: uid(),
+                    selected: false,
+                    leader: '00654nam a2200181 i 4500',
+                    fields: [
+                        { id: uid(), tag: '001', isControl: true, value: 'TW-NCL-009812347' },
+                        { id: uid(), tag: '020', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '9789864319036' },
+                            { id: uid(), code: 'c', value: 'NT$380' }
+                        ]},
+                        { id: uid(), tag: '245', isControl: false, ind1: '0', ind2: '0', subfields: [
+                            { id: uid(), code: 'a', value: '臺灣地方文獻數位保存策略' },
+                            { id: uid(), code: 'c', value: '張明德等著' }
+                        ]},
+                        { id: uid(), tag: '260', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'a', value: '高雄市' },
+                            { id: uid(), code: 'b', value: '港都文史工作室' },
+                            { id: uid(), code: 'c', value: '2026' }
+                        ]},
+                        { id: uid(), tag: '650', isControl: false, ind1: ' ', ind2: '7', subfields: [
+                            { id: uid(), code: 'a', value: '地方文獻' },
+                            { id: uid(), code: 'z', value: '臺灣' },
+                            { id: uid(), code: '2', value: 'lcsh' }
+                        ]},
+                        { id: uid(), tag: '852', isControl: false, ind1: ' ', ind2: ' ', subfields: [
+                            { id: uid(), code: 'b', value: '特藏室' },
+                            { id: uid(), code: 'h', value: '026.9' },
+                            { id: uid(), code: 'i', value: 'C184' }
+                        ]}
+                    ]
+                }
+            ];
+        }
+
+        function getActiveRecord() {
+            if (!appState.records.length) return null;
+            let rec = appState.records.find(r => r.id === appState.activeRecordId);
+            if (!rec) {
+                rec = appState.records[0];
+                appState.activeRecordId = rec.id;
+            }
+            return rec;
+        }
+
+        function getRecordSummary(rec) {
+            const f001 = rec.fields.find(f => f.tag === '001');
+            const f245 = rec.fields.find(f => f.tag === '245');
+            const controlNum = f001 && f001.isControl ? (f001.value || '無控制號') : '無控制號';
+            let title = '(無 245 題名欄位)';
+            if (f245) {
+                if (f245.isControl) {
+                    title = f245.value || '(空白題名)';
+                } else {
+                    const subA = (f245.subfields || []).find(s => s.code === 'a');
+                    const subB = (f245.subfields || []).find(s => s.code === 'b');
+                    title = [subA?.value, subB?.value].filter(Boolean).join(' : ') || '(空白題名)';
+                }
+            }
+            return { controlNum, title };
+        }
+
+        /**
+         * =========================================================================
+         * 5. 畫面渲染函式 (UI Renderers)
+         * =========================================================================
+         */
+        function renderAll() {
+            renderRecordList();
+            renderSingleEditor();
+            renderPreviewPanel();
+            updateBatchCounters();
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+        }
+
+        function renderRecordList() {
+            const container = document.getElementById('recordListContainer');
+            const countLabel = document.getElementById('recordCountLabel');
+            if (!container || !countLabel) return;
+
+            const q = appState.searchQuery.trim().toLowerCase();
+            const filtered = appState.records.filter(rec => {
+                if (!q) return true;
+                const { controlNum, title } = getRecordSummary(rec);
+                if (controlNum.toLowerCase().includes(q) || title.toLowerCase().includes(q)) return true;
+                return rec.fields.some(f => {
+                    if (f.tag.toLowerCase().includes(q)) return true;
+                    if (f.isControl) return (f.value || '').toLowerCase().includes(q);
+                    return (f.subfields || []).some(s => (s.value || '').toLowerCase().includes(q));
+                });
+            });
+
+            countLabel.textContent = `${filtered.length}/${appState.records.length}`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="p-8 text-center text-xs text-slate-400">
+                        <p class="mb-2">找不到符合的書目紀錄</p>
+                        <button type="button" id="btnResetSearchInList" class="text-indigo-600 underline font-semibold">清除搜尋條件</button>
+                    </div>
+                `;
+                const resetBtn = document.getElementById('btnResetSearchInList');
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', () => {
+                        appState.searchQuery = '';
+                        const inp = document.getElementById('recordSearchInput');
+                        if (inp) inp.value = '';
+                        renderRecordList();
+                    });
+                }
+                return;
+            }
+
+            container.innerHTML = filtered.map(rec => {
+                const realIdx = appState.records.findIndex(r => r.id === rec.id) + 1;
+                const isActive = rec.id === appState.activeRecordId;
+                const { controlNum, title } = getRecordSummary(rec);
+
+                return `
+                    <div data-rec-id="${rec.id}" class="record-item px-3.5 py-2.5 cursor-pointer transition flex items-start gap-2.5 ${isActive ? 'bg-indigo-50/90 border-l-4 border-l-indigo-600' : 'hover:bg-slate-50 border-l-4 border-l-transparent'}">
+                        <input type="checkbox" data-rec-check="${rec.id}" ${rec.selected ? 'checked' : ''} class="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between gap-1 mb-0.5">
+                                <span class="font-mono-code text-[11px] font-bold ${isActive ? 'text-indigo-700' : 'text-slate-500'}">#${realIdx} • ${escapeHtml(controlNum)}</span>
+                                <span class="font-mono-code text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">${rec.fields.length} 欄</span>
+                            </div>
+                            <p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(title)}</p>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 綁定點擊切換書目與勾選事件
+            container.querySelectorAll('.record-item').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    if (e.target.matches('input[type="checkbox"]')) return;
+                    const id = item.dataset.recId;
+                    if (id) {
+                        appState.activeRecordId = id;
+                        renderAll();
+                    }
+                });
+            });
+
+            container.querySelectorAll('input[data-rec-check]').forEach(chk => {
+                chk.addEventListener('change', (e) => {
+                    e.stopPropagation();
+                    const id = chk.dataset.recCheck;
+                    const target = appState.records.find(r => r.id === id);
+                    if (target) {
+                        target.selected = chk.checked;
+                        updateBatchCounters();
+                    }
+                });
+            });
+        }
+
+        function renderSingleEditor() {
+            const container = document.getElementById('editorContainer');
+            const badge = document.getElementById('currentRecordBadge');
+            const rec = getActiveRecord();
+
+            if (!container) return;
+
+            if (!rec) {
+                if (badge) badge.textContent = '#0';
+                container.innerHTML = `
+                    <div class="py-12 text-center space-y-3">
+                        <p class="text-sm text-slate-500">目前沒有任何書目紀錄</p>
+                        <button type="button" id="btnEmptyCreateRec" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-4 py-2 rounded-xl">新增第一筆書目</button>
+                    </div>
+                `;
+                const btn = document.getElementById('btnEmptyCreateRec');
+                if (btn) btn.addEventListener('click', () => createNewRecord());
+                return;
+            }
+
+            const idx = appState.records.findIndex(r => r.id === rec.id) + 1;
+            if (badge) badge.textContent = `#${idx}`;
+
+            // Leader 區塊 (24 字元)
+            const leaderHtml = `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <span class="font-mono-code bg-slate-800 text-white px-1.5 py-0.5 rounded text-[11px]">LDR</span>
+                            <span>紀錄標示 (Leader - 24 bytes，00-04 與 12-16 匯出時自動重算)</span>
+                        </label>
+                        <span class="font-mono-code text-[11px] text-slate-500">${rec.leader.length}/24</span>
+                    </div>
+                    <input type="text" id="leaderInput" maxlength="24" value="${escapeHtml(rec.leader)}"
+                        class="font-mono-code text-xs sm:text-sm tracking-wider w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            `;
+
+            // 快速新增欄位工具列 (條件 1：隨意新增欄位)
+            const addFieldBarHtml = `
+                <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-bold text-indigo-900">新增欄位:</span>
+                        <input type="text" id="newFieldTagInput" maxlength="3" value="500" placeholder="欄號"
+                            class="font-mono-code font-bold text-xs w-16 bg-white border border-indigo-300 rounded-lg px-2 py-1.5 text-center uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button type="button" id="btnAddFieldCustom" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 shadow-2xs transition">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> 加入欄位
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <span class="text-[11px] text-indigo-700 mr-0.5">常用:</span>
+                        <button type="button" data-quick-tag="020" class="quick-add-tag text-[11px] font-mono-code bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded font-semibold">+020</button>
+                        <button type="button" data-quick-tag="245" class="quick-add-tag text-[11px] font-mono-code bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded font-semibold">+245</button>
+                        <button type="button" data-quick-tag="500" class="quick-add-tag text-[11px] font-mono-code bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded font-semibold">+500</button>
+                        <button type="button" data-quick-tag="650" class="quick-add-tag text-[11px] font-mono-code bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded font-semibold">+650</button>
+                        <button type="button" data-quick-tag="900" class="quick-add-tag text-[11px] font-mono-code bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded font-semibold">+900</button>
+                    </div>
+                </div>
+            `;
+
+            // 欄位卡片清單
+            const fieldsHtml = (rec.fields || []).map((field, fieldIndex) => {
+                const isControl = /^00[0-9]$/.test(field.tag) || field.isControl;
+
+                let bodyHtml = '';
+                if (isControl) {
+                    bodyHtml = `
+                        <div class="p-3 bg-white">
+                            <label class="block text-[11px] text-slate-500 mb-1">控制欄位內容 (無指標與分欄)</label>
+                            <input type="text" data-field-id="${field.id}" data-role="control-val" value="${escapeHtml(field.value || '')}"
+                                class="font-mono-code text-xs w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    `;
+                } else {
+                    const sfRows = (field.subfields || []).map((sf, sfIndex) => `
+                        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1.5">
+                            <span class="font-mono-code text-xs font-bold text-amber-600 px-1 select-none" title="分欄識別 0x1F">▼</span>
+                            <input type="text" maxlength="1" data-field-id="${field.id}" data-sf-id="${sf.id}" data-role="sf-code" value="${escapeHtml(sf.code || 'a')}"
+                                class="font-mono-code font-bold text-xs w-9 text-center bg-white border border-slate-300 rounded py-1 text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="分欄代碼">
+                            <input type="text" data-field-id="${field.id}" data-sf-id="${sf.id}" data-role="sf-val" value="${escapeHtml(sf.value || '')}"
+                                placeholder="分欄內容..."
+                                class="text-xs flex-1 min-w-0 bg-white border border-slate-300 rounded px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+
+                            <!-- 分欄操作：上移 / 下移 / 複製分欄 / 刪除分欄 -->
+                            <div class="flex items-center gap-0.5 shrink-0">
+                                <button type="button" data-action="move-sf-up" data-field-id="${field.id}" data-sf-id="${sf.id}" ${sfIndex === 0 ? 'disabled' : ''}
+                                    class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-25 rounded hover:bg-slate-200/70" title="分欄上移">
+                                    <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button type="button" data-action="move-sf-down" data-field-id="${field.id}" data-sf-id="${sf.id}" ${sfIndex === field.subfields.length - 1 ? 'disabled' : ''}
+                                    class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-25 rounded hover:bg-slate-200/70" title="分欄下移">
+                                    <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button type="button" data-action="duplicate-sf" data-field-id="${field.id}" data-sf-id="${sf.id}"
+                                    class="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-indigo-50 transition" title="複製此分欄">
+                                    <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button type="button" data-action="delete-sf" data-field-id="${field.id}" data-sf-id="${sf.id}"
+                                    class="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-100 rounded transition" title="刪除此分欄">
+                                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('');
+
+                    bodyHtml = `
+                        <div class="p-3 bg-white space-y-2">
+                            ${sfRows || '<div class="text-xs text-slate-400 italic py-1">目前無分欄，可點擊右上方「新增分欄」加入。</div>'}
+                        </div>
+                    `;
+                }
+
+                const indInputsHtml = isControl
+                    ? `<span class="text-[11px] font-mono-code bg-slate-200 text-slate-600 px-2 py-0.5 rounded">控制欄位</span>`
+                    : `
+                        <div class="flex items-center gap-1" title="指標 1 與 指標 2 (空白請填空格或 #)">
+                            <span class="text-[11px] text-slate-500 font-semibold">指標:</span>
+                            <input type="text" maxlength="1" data-field-id="${field.id}" data-role="ind1"
+                                value="${escapeHtml(field.ind1 === ' ' ? '#' : (field.ind1 || '#'))}"
+                                class="font-mono-code text-xs w-7 text-center bg-white border border-slate-300 rounded py-0.5 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <input type="text" maxlength="1" data-field-id="${field.id}" data-role="ind2"
+                                value="${escapeHtml(field.ind2 === ' ' ? '#' : (field.ind2 || '#'))}"
+                                class="font-mono-code text-xs w-7 text-center bg-white border border-slate-300 rounded py-0.5 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    `;
+
+                return `
+                    <div class="border border-slate-200 rounded-xl overflow-hidden shadow-2xs bg-slate-50/50">
+                        <!-- 欄位標頭 -->
+                        <div class="px-3 py-2 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono-code text-[11px] text-slate-400 w-5">${fieldIndex + 1}.</span>
+                                <input type="text" maxlength="3" data-field-id="${field.id}" data-role="field-tag" value="${escapeHtml(field.tag)}"
+                                    class="font-mono-code font-bold text-sm w-14 text-center bg-white border border-slate-300 rounded-md py-0.5 text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="欄位代碼 (3 碼)">
+                                ${indInputsHtml}
+                            </div>
+
+                            <!-- 右側操作按鈕 -->
+                            <div class="flex items-center gap-1.5">
+                                ${!isControl ? `
+                                    <button type="button" data-action="add-sf" data-field-id="${field.id}"
+                                        class="text-xs bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-semibold px-2.5 py-1 rounded-md flex items-center gap-1 transition">
+                                        <i data-lucide="plus" class="w-3.5 h-3.5"></i> 新增分欄
+                                    </button>
+                                ` : ''}
+                                <button type="button" data-action="duplicate-field" data-field-id="${field.id}"
+                                    class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold px-2 py-1 rounded-md flex items-center gap-1 transition" title="在下方複製一份完整欄位">
+                                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> 複製
+                                </button>
+                                <button type="button" data-action="copy-field-to" data-field-id="${field.id}"
+                                    class="text-xs bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-2 py-1 rounded-md flex items-center gap-1 transition" title="複製此欄位並指定新欄號 (例如 245 -> 246)">
+                                    <i data-lucide="arrow-right-from-line" class="w-3.5 h-3.5 text-indigo-600"></i> 複製至...
+                                </button>
+                                <button type="button" data-action="move-field-up" data-field-id="${field.id}" ${fieldIndex === 0 ? 'disabled' : ''}
+                                    class="p-1 text-slate-500 hover:text-slate-800 disabled:opacity-25 rounded hover:bg-slate-200" title="欄位上移">
+                                    <i data-lucide="chevron-up" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" data-action="move-field-down" data-field-id="${field.id}" ${fieldIndex === rec.fields.length - 1 ? 'disabled' : ''}
+                                    class="p-1 text-slate-500 hover:text-slate-800 disabled:opacity-25 rounded hover:bg-slate-200" title="欄位下移">
+                                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" data-action="delete-field" data-field-id="${field.id}"
+                                    class="p-1 text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded transition" title="刪除此欄位">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                        ${bodyHtml}
+                    </div>
+                `;
+            }).join('');
+
+            container.innerHTML = leaderHtml + addFieldBarHtml + `<div class="space-y-3">${fieldsHtml}</div>`;
+            bindSingleEditorEvents(rec);
+        }
+
+        function bindSingleEditorEvents(rec) {
+            // Leader 修改
+            const leaderInput = document.getElementById('leaderInput');
+            if (leaderInput) {
+                leaderInput.addEventListener('change', () => {
+                    pushUndoSnapshot('修改 Leader');
+                    rec.leader = padOrTrimLeader(leaderInput.value);
+                    renderSingleEditor();
+                    renderPreviewPanel();
+                });
+            }
+
+            // 新增欄位按鈕
+            const addFieldBtn = document.getElementById('btnAddFieldCustom');
+            const newTagInput = document.getElementById('newFieldTagInput');
+            const doAddField = (tagRaw) => {
+                const cleanTag = String(tagRaw || '').trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                if (!/^[0-9A-Za-z]{3}$/.test(cleanTag)) {
+                    showToast('請輸入 3 碼英數字欄位代碼 (例如 500、650、900)', 'warning');
+                    return;
+                }
+                pushUndoSnapshot(`新增欄位 [${cleanTag}]`);
+                const isControl = /^00[0-9]$/.test(cleanTag);
+                const newField = isControl
+                    ? { id: uid(), tag: cleanTag, isControl: true, value: '' }
+                    : {
+                        id: uid(),
+                        tag: cleanTag,
+                        isControl: false,
+                        ind1: ' ',
+                        ind2: ' ',
+                        subfields: [{ id: uid(), code: 'a', value: '' }]
+                    };
+                rec.fields.push(newField);
+                renderAll();
+                showToast(`已新增欄位 [${cleanTag}]`, 'success');
+            };
+
+            if (addFieldBtn && newTagInput) {
+                addFieldBtn.addEventListener('click', () => doAddField(newTagInput.value));
+                newTagInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') doAddField(newTagInput.value);
+                });
+            }
+
+            document.querySelectorAll('.quick-add-tag').forEach(btn => {
+                btn.addEventListener('click', () => doAddField(btn.dataset.quickTag));
+            });
+
+            // 欄位與分欄內容即時修改 (input 同步預覽，change 存入 Undo)
+            let typingUndoSaved = false;
+            const editorEl = document.getElementById('editorContainer');
+
+            editorEl.addEventListener('focusin', (e) => {
+                if (e.target.matches('input[data-role]')) {
+                    typingUndoSaved = false;
+                }
+            });
+
+            editorEl.addEventListener('input', (e) => {
+                const target = e.target;
+                const role = target.dataset.role;
+                if (!role) return;
+
+                if (!typingUndoSaved) {
+                    pushUndoSnapshot('修改編目內容');
+                    typingUndoSaved = true;
+                }
+
+                const fieldId = target.dataset.fieldId;
+                const field = rec.fields.find(f => f.id === fieldId);
+                if (!field) return;
+
+                if (role === 'control-val') {
+                    field.value = target.value;
+                } else if (role === 'ind1') {
+                    field.ind1 = target.value === '#' || target.value === '' ? ' ' : target.value[0];
+                } else if (role === 'ind2') {
+                    field.ind2 = target.value === '#' || target.value === '' ? ' ' : target.value[0];
+                } else if (role === 'sf-code' || role === 'sf-val') {
+                    const sfId = target.dataset.sfId;
+                    const sf = (field.subfields || []).find(s => s.id === sfId);
+                    if (sf) {
+                        if (role === 'sf-code') sf.code = target.value || 'a';
+                        if (role === 'sf-val') sf.value = target.value;
+                    }
+                }
+
+                renderRecordList();
+                renderPreviewPanel();
+            });
+
+            // 欄號變更時重新判斷控制欄/資料欄結構
+            editorEl.addEventListener('change', (e) => {
+                const target = e.target;
+                if (target.dataset.role === 'field-tag') {
+                    const fieldId = target.dataset.fieldId;
+                    const field = rec.fields.find(f => f.id === fieldId);
+                    if (!field) return;
+
+                    const nextTag = target.value.trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                    if (!/^[0-9A-Za-z]{3}$/.test(nextTag)) {
+                        showToast('欄號須為 3 碼英數字', 'warning');
+                        renderSingleEditor();
+                        return;
+                    }
+
+                    pushUndoSnapshot(`修改欄號 [${field.tag}] → [${nextTag}]`);
+                    const nextIsControl = /^00[0-9]$/.test(nextTag);
+                    field.tag = nextTag;
+
+                    if (nextIsControl && !field.isControl) {
+                        field.isControl = true;
+                        field.value = (field.subfields || []).map(s => s.value).join(' ');
+                        delete field.subfields;
+                        delete field.ind1;
+                        delete field.ind2;
+                    } else if (!nextIsControl && field.isControl) {
+                        field.isControl = false;
+                        field.ind1 = ' ';
+                        field.ind2 = ' ';
+                        field.subfields = [{ id: uid(), code: 'a', value: field.value || '' }];
+                        delete field.value;
+                    }
+
+                    renderAll();
+                }
+            });
+
+            // 按鈕動作 (新增分欄、複製欄位、複製至新欄號、複製分欄、上下移、刪除)
+            editorEl.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-action]');
+                if (!btn) return;
+
+                const action = btn.dataset.action;
+                const fieldId = btn.dataset.fieldId;
+                const sfId = btn.dataset.sfId;
+                const fieldIdx = rec.fields.findIndex(f => f.id === fieldId);
+                if (fieldIdx === -1) return;
+                const field = rec.fields[fieldIdx];
+
+                if (action === 'add-sf') {
+                    pushUndoSnapshot(`於 [${field.tag}] 新增分欄`);
+                    if (!field.subfields) field.subfields = [];
+                    const usedCodes = new Set(field.subfields.map(s => s.code));
+                    const candidates = ['a', 'b', 'c', 'd', 'e', 'n', 'p', 'v', 'x', 'y', 'z', '2'];
+                    const nextCode = candidates.find(c => !usedCodes.has(c)) || 'a';
+                    field.subfields.push({ id: uid(), code: nextCode, value: '' });
+                    renderAll();
+                } else if (action === 'duplicate-field') {
+                    pushUndoSnapshot(`複製欄位 [${field.tag}]`);
+                    const clonedField = JSON.parse(JSON.stringify(field));
+                    clonedField.id = uid();
+                    if (clonedField.subfields) {
+                        clonedField.subfields.forEach(s => { s.id = uid(); });
+                    }
+                    rec.fields.splice(fieldIdx + 1, 0, clonedField);
+                    renderAll();
+                    showToast(`已複製欄位 [${field.tag}]`, 'success');
+                } else if (action === 'copy-field-to') {
+                    const existingBar = document.getElementById('inlineCopyTagBar');
+                    if (existingBar) existingBar.remove();
+
+                    const bar = document.createElement('div');
+                    bar.id = 'inlineCopyTagBar';
+                    bar.className = 'fixed bottom-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-indigo-500 flex items-center gap-2.5 text-xs';
+                    bar.innerHTML = `
+                        <span class="font-semibold">將欄位 <strong class="text-amber-300 font-mono-code">${escapeHtml(field.tag)}</strong> 複製為新欄號：</span>
+                        <input type="text" id="inlineTargetTagInput" maxlength="3" placeholder="如 246" class="font-mono-code font-bold text-slate-900 bg-white rounded px-2 py-1 w-16 text-center focus:outline-none focus:ring-2 focus:ring-amber-400">
+                        <button type="button" id="btnConfirmInlineCopyTag" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-1 rounded transition">確定複製</button>
+                        <button type="button" id="btnCancelInlineCopyTag" class="text-slate-400 hover:text-white px-1.5 py-1">取消</button>
+                    `;
+                    document.body.appendChild(bar);
+                    const inputEl = document.getElementById('inlineTargetTagInput');
+                    inputEl.focus();
+
+                    const finishCopy = () => {
+                        const newTag = inputEl.value.trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                        if (!/^[0-9A-Za-z]{3}$/.test(newTag)) {
+                            showToast('請輸入有效的 3 碼目標欄號 (例如 246、264、900)', 'warning');
+                            return;
+                        }
+                        pushUndoSnapshot(`複製欄位 [${field.tag}] 至 [${newTag}]`);
+                        const cloned = JSON.parse(JSON.stringify(field));
+                        cloned.id = uid();
+                        cloned.tag = newTag;
+                        cloned.isControl = /^00[0-9]$/.test(newTag);
+                        if (cloned.isControl) {
+                            cloned.value = (cloned.subfields || []).map(s => s.value).join(' ');
+                            delete cloned.subfields;
+                            delete cloned.ind1;
+                            delete cloned.ind2;
+                        } else {
+                            if (field.isControl) {
+                                cloned.ind1 = ' ';
+                                cloned.ind2 = ' ';
+                                cloned.subfields = [{ id: uid(), code: 'a', value: field.value || '' }];
+                                delete cloned.value;
+                            } else {
+                                cloned.subfields.forEach(s => { s.id = uid(); });
+                            }
+                        }
+                        rec.fields.splice(fieldIdx + 1, 0, cloned);
+                        bar.remove();
+                        renderAll();
+                        showToast(`已將欄位 [${field.tag}] 複製為新欄位 [${newTag}]`, 'success');
+                    };
+
+                    document.getElementById('btnConfirmInlineCopyTag').addEventListener('click', finishCopy);
+                    inputEl.addEventListener('keydown', (ev) => {
+                        if (ev.key === 'Enter') finishCopy();
+                        if (ev.key === 'Escape') bar.remove();
+                    });
+                    document.getElementById('btnCancelInlineCopyTag').addEventListener('click', () => bar.remove());
+                } else if (action === 'duplicate-sf') {
+                    const sfIdx = (field.subfields || []).findIndex(s => s.id === sfId);
+                    if (sfIdx !== -1) {
+                        pushUndoSnapshot(`複製分欄 ▼${field.subfields[sfIdx].code}`);
+                        const origSf = field.subfields[sfIdx];
+                        const dupSf = { id: uid(), code: origSf.code, value: origSf.value };
+                        field.subfields.splice(sfIdx + 1, 0, dupSf);
+                        renderAll();
+                        showToast(`已複製分欄 ▼${origSf.code}`, 'info');
+                    }
+                } else if (action === 'delete-sf') {
+                    const sfIdx = (field.subfields || []).findIndex(s => s.id === sfId);
+                    if (sfIdx !== -1) {
+                        const removedCode = field.subfields[sfIdx].code;
+                        pushUndoSnapshot(`刪除分欄 ▼${removedCode}`);
+                        field.subfields.splice(sfIdx, 1);
+                        renderAll();
+                        showToast(`已刪除分欄 ▼${removedCode}`, 'info');
+                    }
+                } else if (action === 'move-sf-up') {
+                    const sfIdx = (field.subfields || []).findIndex(s => s.id === sfId);
+                    if (sfIdx > 0) {
+                        pushUndoSnapshot('分欄上移');
+                        const temp = field.subfields[sfIdx - 1];
+                        field.subfields[sfIdx - 1] = field.subfields[sfIdx];
+                        field.subfields[sfIdx] = temp;
+                        renderAll();
+                    }
+                } else if (action === 'move-sf-down') {
+                    const sfIdx = (field.subfields || []).findIndex(s => s.id === sfId);
+                    if (sfIdx !== -1 && sfIdx < field.subfields.length - 1) {
+                        pushUndoSnapshot('分欄下移');
+                        const temp = field.subfields[sfIdx + 1];
+                        field.subfields[sfIdx + 1] = field.subfields[sfIdx];
+                        field.subfields[sfIdx] = temp;
+                        renderAll();
+                    }
+                } else if (action === 'move-field-up') {
+                    if (fieldIdx > 0) {
+                        pushUndoSnapshot(`欄位 [${field.tag}] 上移`);
+                        const temp = rec.fields[fieldIdx - 1];
+                        rec.fields[fieldIdx - 1] = rec.fields[fieldIdx];
+                        rec.fields[fieldIdx] = temp;
+                        renderAll();
+                    }
+                } else if (action === 'move-field-down') {
+                    if (fieldIdx < rec.fields.length - 1) {
+                        pushUndoSnapshot(`欄位 [${field.tag}] 下移`);
+                        const temp = rec.fields[fieldIdx + 1];
+                        rec.fields[fieldIdx + 1] = rec.fields[fieldIdx];
+                        rec.fields[fieldIdx] = temp;
+                        renderAll();
+                    }
+                } else if (action === 'delete-field') {
+                    pushUndoSnapshot(`刪除欄位 [${field.tag}]`);
+                    rec.fields.splice(fieldIdx, 1);
+                    renderAll();
+                    showToast(`已刪除欄位 [${field.tag}]`, 'info');
+                }
+            });
+        }
+
+        function renderPreviewPanel() {
+            const statsEl = document.getElementById('recordByteStats');
+            const contentEl = document.getElementById('previewContent');
+            const rec = getActiveRecord();
+
+            if (!contentEl || !statsEl) return;
+
+            if (!rec) {
+                statsEl.innerHTML = `<span>記錄長度: <strong>0</strong> bytes</span><span>資料基址: <strong>00025</strong></span><span>欄位數: <strong>0</strong></span>`;
+                contentEl.innerHTML = `<div class="text-slate-500">無可預覽的書目紀錄</div>`;
+                return;
+            }
+
+            const built = buildISO2709Record(rec, appState.charset);
+            statsEl.innerHTML = `
+                <span>記錄長度: <strong class="text-emerald-400">${built.totalRecordLength}</strong> bytes</span>
+                <span>資料基址: <strong class="text-amber-300">${String(built.baseAddress).padStart(5, '0')}</strong></span>
+                <span>欄位數: <strong class="text-sky-300">${rec.fields.length}</strong></span>
+            `;
+
+            if (appState.previewTab === 'readable') {
+                const fieldLines = (rec.fields || []).map(f => {
+                    const isControl = /^00[0-9]$/.test(f.tag) || f.isControl;
+                    if (isControl) {
+                        return `<div class="py-0.5"><span class="text-indigo-400 font-bold">${escapeHtml(f.tag)}</span> <span class="text-slate-500">##</span> <span class="text-slate-100">${escapeHtml(f.value || '')}</span></div>`;
+                    }
+                    const i1 = f.ind1 === ' ' ? '#' : (f.ind1 || '#');
+                    const i2 = f.ind2 === ' ' ? '#' : (f.ind2 || '#');
+                    const subs = (f.subfields || []).map(s =>
+                        `<span class="text-amber-400 font-bold">$${escapeHtml(s.code || 'a')}</span><span class="text-slate-100">${escapeHtml(s.value || '')}</span>`
+                    ).join(' ');
+                    return `<div class="py-0.5"><span class="text-indigo-400 font-bold">${escapeHtml(f.tag)}</span> <span class="text-emerald-400">${escapeHtml(i1 + i2)}</span> ${subs}</div>`;
+                }).join('');
+
+                contentEl.innerHTML = `
+                    <div class="mb-2 pb-2 border-b border-slate-800">
+                        <span class="text-sky-400 font-bold">LDR</span> <span class="text-amber-200">${escapeHtml(built.leader)}</span>
+                    </div>
+                    ${fieldLines || '<div class="text-slate-500">(無欄位)</div>'}
+                `;
+            } else if (appState.previewTab === 'raw') {
+                const dirStr = built.directoryTable.map(d => escapeHtml(d.entryStr)).join('');
+                const dataParts = (rec.fields || []).map(f => {
+                    const isControl = /^00[0-9]$/.test(f.tag) || f.isControl;
+                    if (isControl) {
+                        return `<span class="text-slate-200">${escapeHtml(f.value || '')}</span><span class="iso-rs">[RS]</span>`;
+                    }
+                    const i1 = f.ind1 || ' ';
+                    const i2 = f.ind2 || ' ';
+                    const sfPart = (f.subfields || []).map(s =>
+                        `<span class="iso-us">[US]</span><span class="text-amber-300 font-bold">${escapeHtml(s.code || 'a')}</span><span class="text-slate-100">${escapeHtml(s.value || '')}</span>`
+                    ).join('');
+                    return `<span class="text-emerald-300">${escapeHtml(i1 + i2)}</span>${sfPart}<span class="iso-rs">[RS]</span>`;
+                }).join('');
+
+                contentEl.innerHTML = `
+                    <div class="break-all">
+                        <span class="text-sky-400 font-bold">LDR:</span> <span class="text-amber-200">${escapeHtml(built.leader)}</span><br>
+                        <span class="text-sky-400 font-bold">DIR:</span> <span class="text-indigo-300">${dirStr}</span><span class="iso-rs">[RS]</span><br>
+                        <span class="text-sky-400 font-bold">VAR:</span> ${dataParts}<span class="iso-gs">[GS]</span>
+                    </div>
+                `;
+            } else if (appState.previewTab === 'directory') {
+                if (!built.directoryTable.length) {
+                    contentEl.innerHTML = `<div class="text-slate-500">目前無 Directory 項目</div>`;
+                    return;
+                }
+                const rows = built.directoryTable.map((entry, idx) => `
+                    <tr class="border-b border-slate-800/80">
+                        <td class="py-1.5 pr-2 text-slate-500">${idx + 1}</td>
+                        <td class="py-1.5 px-2 text-indigo-400 font-bold">${escapeHtml(entry.tag)}</td>
+                        <td class="py-1.5 px-2 text-emerald-300">${entry.length}</td>
+                        <td class="py-1.5 px-2 text-amber-300">${entry.startOffset}</td>
+                        <td class="py-1.5 pl-2 text-slate-300">${escapeHtml(entry.entryStr)}</td>
+                    </tr>
+                `).join('');
+
+                contentEl.innerHTML = `
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-700 text-slate-400 text-[11px]">
+                                <th class="py-1 pr-2">#</th>
+                                <th class="py-1 px-2">Tag</th>
+                                <th class="py-1 px-2">Len(B)</th>
+                                <th class="py-1 px-2">Start(B)</th>
+                                <th class="py-1 pl-2">12-Byte Entry</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                `;
+            }
+        }
+
+        /**
+         * =========================================================================
+         * 6. 批次處理引擎 (Batch Processing Engine + Dry-Run)
+         * =========================================================================
+         */
+        function updateBatchCounters() {
+            const selectedCount = appState.records.filter(r => r.selected).length;
+            const totalCount = appState.records.length;
+            const selEl = document.getElementById('batchSelectedCount');
+            const totEl = document.getElementById('batchTotalCount');
+            if (selEl) selEl.textContent = String(selectedCount);
+            if (totEl) totEl.textContent = String(totalCount);
+        }
+
+        /**
+         * 執行批次邏輯於 workingRecords 上，回傳變更摘要與明細
+         */
+        function executeBatchMutation(workingRecords, isDryRun = true) {
+            const targetIndices = [];
+            workingRecords.forEach((r, idx) => {
+                if (r.selected) targetIndices.push(idx);
+            });
+
+            if (targetIndices.length === 0) {
+                throw new Error('請先在書目清單或批次工作台中勾選至少一筆書目');
+            }
+
+            let affectedRecords = 0;
+            let totalOperations = 0;
+            const changeLogs = [];
+            const tab = appState.batchTab;
+
+            if (tab === 'add') {
+                if (appState.batchAddMode === 'field') {
+                    const tag = document.getElementById('batchAddTag').value.trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                    const ind1Raw = document.getElementById('batchAddInd1').value;
+                    const ind2Raw = document.getElementById('batchAddInd2').value;
+                    const sf1Code = (document.getElementById('batchAddSf1Code').value || 'a')[0];
+                    const sf1Val = document.getElementById('batchAddSf1Val').value;
+                    const sf2Code = document.getElementById('batchAddSf2Code').value.trim();
+                    const sf2Val = document.getElementById('batchAddSf2Val').value;
+                    const skipIfExists = document.getElementById('batchAddSkipIfTagExists').checked;
+
+                    if (!/^[0-9A-Za-z]{3}$/.test(tag)) {
+                        throw new Error('請輸入有效的 3 碼欄位代碼');
+                    }
+                    if (!sf1Val && !sf2Val) {
+                        throw new Error('請至少輸入一組分欄內容');
+                    }
+
+                    const isControl = /^00[0-9]$/.test(tag);
+                    const ind1 = ind1Raw === '#' || ind1Raw === '' ? ' ' : ind1Raw[0];
+                    const ind2 = ind2Raw === '#' || ind2Raw === '' ? ' ' : ind2Raw[0];
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        if (skipIfExists && rec.fields.some(f => f.tag === tag)) return;
+
+                        const newField = isControl
+                            ? { id: uid(), tag, isControl: true, value: sf1Val || sf2Val }
+                            : {
+                                id: uid(),
+                                tag,
+                                isControl: false,
+                                ind1,
+                                ind2,
+                                subfields: [
+                                    ...(sf1Val ? [{ id: uid(), code: sf1Code, value: sf1Val }] : []),
+                                    ...(sf2Code && sf2Val ? [{ id: uid(), code: sf2Code[0], value: sf2Val }] : [])
+                                ]
+                            };
+
+                        rec.fields.push(newField);
+                        affectedRecords++;
+                        totalOperations++;
+                        const { controlNum } = getRecordSummary(rec);
+                        changeLogs.push({
+                            recLabel: `#${idx + 1} (${controlNum})`,
+                            detail: `新增欄位 [${tag}]`
+                        });
+                    });
+                } else {
+                    // 於現有欄位補加分欄
+                    const targetTag = document.getElementById('batchAddTargetFieldTag').value.trim();
+                    const newSfCode = (document.getElementById('batchAddNewSfCode').value || '').trim()[0];
+                    const newSfVal = document.getElementById('batchAddNewSfVal').value;
+                    const skipIfSubExists = document.getElementById('batchAddSkipIfSubExists').checked;
+
+                    if (!targetTag || !newSfCode || !newSfVal) {
+                        throw new Error('請填寫目標現有欄位、新增分欄代碼與分欄內容');
+                    }
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        let addedCount = 0;
+                        rec.fields.forEach(f => {
+                            if (f.tag !== targetTag || f.isControl) return;
+                            if (!f.subfields) f.subfields = [];
+                            if (skipIfSubExists && f.subfields.some(s => s.code === newSfCode)) return;
+                            f.subfields.push({ id: uid(), code: newSfCode, value: newSfVal });
+                            addedCount++;
+                            totalOperations++;
+                        });
+                        if (addedCount > 0) {
+                            affectedRecords++;
+                            const { controlNum } = getRecordSummary(rec);
+                            changeLogs.push({
+                                recLabel: `#${idx + 1} (${controlNum})`,
+                                detail: `於 [${targetTag}] 補加 ▼${newSfCode} (${addedCount} 處)`
+                            });
+                        }
+                    });
+                }
+            } else if (tab === 'modify') {
+                if (appState.batchModMode === 'text') {
+                    const tagFilter = document.getElementById('batchModTag').value.trim();
+                    const sfFilter = document.getElementById('batchModSfCode').value.trim();
+                    const opType = document.getElementById('batchModOpType').value;
+                    const findStr = document.getElementById('batchModFind').value;
+                    const replaceStr = document.getElementById('batchModReplace').value;
+
+                    if ((opType === 'replace' || opType === 'regex') && !findStr) {
+                        throw new Error('請輸入要尋找的字串或正規表達式');
+                    }
+
+                    let regexObj = null;
+                    if (opType === 'regex') {
+                        regexObj = new RegExp(findStr, 'g');
+                    }
+
+                    const transformText = (val) => {
+                        const orig = String(val || '');
+                        if (opType === 'replace') {
+                            return orig.split(findStr).join(replaceStr);
+                        }
+                        if (opType === 'regex') {
+                            return orig.replace(regexObj, replaceStr);
+                        }
+                        if (opType === 'prefix') {
+                            return replaceStr + orig;
+                        }
+                        if (opType === 'suffix') {
+                            return orig + replaceStr;
+                        }
+                        return orig;
+                    };
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        let recChanged = 0;
+
+                        rec.fields.forEach(f => {
+                            if (tagFilter && f.tag !== tagFilter) return;
+
+                            if (f.isControl) {
+                                if (!sfFilter) {
+                                    const oldVal = f.value || '';
+                                    const nextVal = transformText(oldVal);
+                                    if (nextVal !== oldVal) {
+                                        f.value = nextVal;
+                                        recChanged++;
+                                        totalOperations++;
+                                    }
+                                }
+                            } else {
+                                (f.subfields || []).forEach(sf => {
+                                    if (sfFilter && sf.code !== sfFilter) return;
+                                    const oldVal = sf.value || '';
+                                    const nextVal = transformText(oldVal);
+                                    if (nextVal !== oldVal) {
+                                        sf.value = nextVal;
+                                        recChanged++;
+                                        totalOperations++;
+                                    }
+                                });
+                            }
+                        });
+
+                        if (recChanged > 0) {
+                            affectedRecords++;
+                            const { controlNum } = getRecordSummary(rec);
+                            changeLogs.push({
+                                recLabel: `#${idx + 1} (${controlNum})`,
+                                detail: `修改 ${recChanged} 處內容`
+                            });
+                        }
+                    });
+                } else {
+                    // 批次修改欄號或指標
+                    const srcTag = document.getElementById('batchMetaSrcTag').value.trim();
+                    const newTag = document.getElementById('batchMetaNewTag').value.trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                    const ind1Raw = document.getElementById('batchMetaInd1').value;
+                    const ind2Raw = document.getElementById('batchMetaInd2').value;
+
+                    if (!srcTag) throw new Error('請輸入來源欄位代碼');
+                    if (!newTag && !ind1Raw && !ind2Raw) throw new Error('請至少指定新欄位代碼、新指標 1 或新指標 2 其中一項');
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        let recChanged = 0;
+
+                        rec.fields.forEach(f => {
+                            if (f.tag !== srcTag) return;
+
+                            if (newTag && /^[0-9A-Za-z]{3}$/.test(newTag)) {
+                                const nextIsControl = /^00[0-9]$/.test(newTag);
+                                f.tag = newTag;
+                                if (nextIsControl && !f.isControl) {
+                                    f.isControl = true;
+                                    f.value = (f.subfields || []).map(s => s.value).join(' ');
+                                    delete f.subfields;
+                                    delete f.ind1;
+                                    delete f.ind2;
+                                } else if (!nextIsControl && f.isControl) {
+                                    f.isControl = false;
+                                    f.ind1 = ' ';
+                                    f.ind2 = ' ';
+                                    f.subfields = [{ id: uid(), code: 'a', value: f.value || '' }];
+                                    delete f.value;
+                                }
+                                recChanged++;
+                            }
+
+                            if (!f.isControl) {
+                                if (ind1Raw) {
+                                    f.ind1 = ind1Raw === '#' ? ' ' : ind1Raw[0];
+                                    recChanged++;
+                                }
+                                if (ind2Raw) {
+                                    f.ind2 = ind2Raw === '#' ? ' ' : ind2Raw[0];
+                                    recChanged++;
+                                }
+                            }
+                        });
+
+                        if (recChanged > 0) {
+                            affectedRecords++;
+                            totalOperations += recChanged;
+                            const { controlNum } = getRecordSummary(rec);
+                            changeLogs.push({
+                                recLabel: `#${idx + 1} (${controlNum})`,
+                                detail: `更新 [${srcTag}] 欄號/指標`
+                            });
+                        }
+                    });
+                }
+            } else if (tab === 'delete') {
+                if (appState.batchDelMode === 'field') {
+                    const delTag = document.getElementById('batchDelTag').value.trim();
+                    const kw = document.getElementById('batchDelKeyword').value.trim().toLowerCase();
+
+                    if (!delTag) throw new Error('請輸入要刪除的欄位代碼');
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        const beforeLen = rec.fields.length;
+
+                        rec.fields = rec.fields.filter(f => {
+                            if (f.tag !== delTag) return true;
+                            if (!kw) return false; // 無關鍵字則全刪
+                            const text = f.isControl
+                                ? (f.value || '')
+                                : (f.subfields || []).map(s => s.value).join(' ');
+                            return !text.toLowerCase().includes(kw);
+                        });
+
+                        const removedCount = beforeLen - rec.fields.length;
+                        if (removedCount > 0) {
+                            affectedRecords++;
+                            totalOperations += removedCount;
+                            const { controlNum } = getRecordSummary(rec);
+                            changeLogs.push({
+                                recLabel: `#${idx + 1} (${controlNum})`,
+                                detail: `刪除 ${removedCount} 個 [${delTag}] 欄位`
+                            });
+                        }
+                    });
+                } else {
+                    // 批次刪除特定分欄
+                    const targetTag = document.getElementById('batchDelSfTargetTag').value.trim();
+                    const delSfCode = document.getElementById('batchDelSfCode').value.trim()[0];
+                    const sfKw = document.getElementById('batchDelSfKeyword').value.trim().toLowerCase();
+                    const removeEmptyField = document.getElementById('batchDelEmptyParentField').checked;
+
+                    if (!targetTag || !delSfCode) throw new Error('請輸入目標欄位代碼與要刪除的分欄代碼');
+
+                    targetIndices.forEach(idx => {
+                        const rec = workingRecords[idx];
+                        let recRemovedSf = 0;
+
+                        rec.fields = rec.fields.filter(f => {
+                            if (f.tag !== targetTag || f.isControl) return true;
+                            const beforeSfLen = (f.subfields || []).length;
+                            f.subfields = (f.subfields || []).filter(sf => {
+                                if (sf.code !== delSfCode) return true;
+                                if (sfKw && !(sf.value || '').toLowerCase().includes(sfKw)) return true;
+                                recRemovedSf++;
+                                totalOperations++;
+                                return false;
+                            });
+                            if (removeEmptyField && beforeSfLen > 0 && f.subfields.length === 0) {
+                                return false;
+                            }
+                            return true;
+                        });
+
+                        if (recRemovedSf > 0) {
+                            affectedRecords++;
+                            const { controlNum } = getRecordSummary(rec);
+                            changeLogs.push({
+                                recLabel: `#${idx + 1} (${controlNum})`,
+                                detail: `自 [${targetTag}] 刪除 ${recRemovedSf} 個 ▼${delSfCode} 分欄`
+                            });
+                        }
+                    });
+                }
+            } else if (tab === 'copy') {
+                // 批次複製欄位 (Batch Copy Tag)
+                const srcTag = document.getElementById('batchCopySrcTag').value.trim();
+                const dstTag = document.getElementById('batchCopyDstTag').value.trim().replace(/[^0-9A-Za-z]/g, '').substring(0, 3);
+                const subFilterRaw = document.getElementById('batchCopySubCodes').value.trim();
+                const dstInd1Raw = document.getElementById('batchCopyDstInd1').value;
+                const dstInd2Raw = document.getElementById('batchCopyDstInd2').value;
+                const skipIfExists = document.getElementById('batchCopySkipIfExists').checked;
+
+                if (!srcTag || !/^[0-9A-Za-z]{3}$/.test(dstTag)) {
+                    throw new Error('請輸入有效的來源欄位代碼與 3 碼目標新欄位代碼');
+                }
+
+                const allowedSubCodes = subFilterRaw ? new Set(subFilterRaw.split('')) : null;
+                const dstIsControl = /^00[0-9]$/.test(dstTag);
+
+                targetIndices.forEach(idx => {
+                    const rec = workingRecords[idx];
+                    if (skipIfExists && rec.fields.some(f => f.tag === dstTag)) {
+                        return;
+                    }
+
+                    const matchingFields = rec.fields.filter(f => f.tag === srcTag);
+                    if (matchingFields.length === 0) return;
+
+                    let recCopied = 0;
+                    matchingFields.forEach(srcField => {
+                        let newField;
+                        if (dstIsControl) {
+                            const textVal = srcField.isControl
+                                ? (srcField.value || '')
+                                : (srcField.subfields || [])
+                                    .filter(s => !allowedSubCodes || allowedSubCodes.has(s.code))
+                                    .map(s => s.value)
+                                    .join(' ');
+                            newField = { id: uid(), tag: dstTag, isControl: true, value: textVal };
+                        } else {
+                            const ind1 = dstInd1Raw
+                                ? (dstInd1Raw === '#' ? ' ' : dstInd1Raw[0])
+                                : (srcField.isControl ? ' ' : srcField.ind1);
+                            const ind2 = dstInd2Raw
+                                ? (dstInd2Raw === '#' ? ' ' : dstInd2Raw[0])
+                                : (srcField.isControl ? ' ' : srcField.ind2);
+
+                            let copiedSubs = [];
+                            if (srcField.isControl) {
+                                copiedSubs = [{ id: uid(), code: 'a', value: srcField.value || '' }];
+                            } else {
+                                copiedSubs = (srcField.subfields || [])
+                                    .filter(s => !allowedSubCodes || allowedSubCodes.has(s.code))
+                                    .map(s => ({ id: uid(), code: s.code, value: s.value }));
+                                if (copiedSubs.length === 0) {
+                                    copiedSubs = [{ id: uid(), code: 'a', value: '' }];
+                                }
+                            }
+
+                            newField = {
+                                id: uid(),
+                                tag: dstTag,
+                                isControl: false,
+                                ind1,
+                                ind2,
+                                subfields: copiedSubs
+                            };
+                        }
+
+                        let insertPos = rec.fields.findIndex(f => f.tag.localeCompare(dstTag) > 0);
+                        if (insertPos === -1) insertPos = rec.fields.length;
+                        rec.fields.splice(insertPos, 0, newField);
+                        recCopied++;
+                        totalOperations++;
+                    });
+
+                    if (recCopied > 0) {
+                        affectedRecords++;
+                        const { controlNum } = getRecordSummary(rec);
+                        changeLogs.push({
+                            recLabel: `#${idx + 1} (${controlNum})`,
+                            detail: `複製 [${srcTag}] → [${dstTag}] (${recCopied} 筆${allowedSubCodes ? ', 限定分欄:' + subFilterRaw : ''})`
+                        });
+                    }
+                });
+            }
+
+            return { affectedRecords, totalOperations, changeLogs, isDryRun };
+        }
+
+        function renderDryRunResult(result) {
+            const summaryEl = document.getElementById('batchDryRunSummary');
+            const logEl = document.getElementById('batchDryRunLog');
+            if (!summaryEl || !logEl) return;
+
+            summaryEl.textContent = `影響 ${result.affectedRecords} 筆書目 / 共 ${result.totalOperations} 項變更`;
+
+            if (result.changeLogs.length === 0) {
+                logEl.innerHTML = `<div class="text-amber-300">模擬完成：已勾選書目中無符合條件或產生實質變更的項目。</div>`;
+                return;
+            }
+
+            logEl.innerHTML = result.changeLogs.map(item => `
+                <div class="border-b border-slate-800/80 pb-1">
+                    <span class="text-sky-400 font-bold">${escapeHtml(item.recLabel)}</span>
+                    <span class="text-slate-400 mx-1">→</span>
+                    <span class="text-emerald-300">${escapeHtml(item.detail)}</span>
+                </div>
+            `).join('');
+        }
+
+        /**
+         * =========================================================================
+         * 7. 檔案匯入、新書目建立與 ISO-2709 匯出
+         * =========================================================================
+         */
+        function createNewRecord() {
+            pushUndoSnapshot('新增空白書目');
+            const newRec = {
+                id: uid(),
+                selected: false,
+                leader: '00250nam a2200097 i 4500',
+                fields: [
+                    { id: uid(), tag: '001', isControl: true, value: 'NEW-' + String(appState.records.length + 1).padStart(5, '0') },
+                    { id: uid(), tag: '245', isControl: false, ind1: '1', ind2: '0', subfields: [
+                        { id: uid(), code: 'a', value: '新編目書名' },
+                        { id: uid(), code: 'c', value: '編者名' }
+                    ]}
+                ]
+            };
+            appState.records.push(newRec);
+            appState.activeRecordId = newRec.id;
+            renderAll();
+            showToast('已新增一筆書目紀錄', 'success');
+        }
+
+        function exportISO2709File() {
+            if (!appState.records.length) {
+                showToast('目前沒有可匯出的書目紀錄', 'warning');
+                return;
+            }
+
+            try {
+                const chunks = [];
+                for (const rec of appState.records) {
+                    const built = buildISO2709Record(rec, appState.charset);
+                    chunks.push(built.bytes);
+                }
+                const finalBuffer = concatUint8Arrays(chunks);
+                const blob = new Blob([finalBuffer], { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+
+                const a = document.createElement('a');
+                const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+                a.href = url;
+                a.download = `catalog_${appState.charset}_${timestamp}.mrc`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+                showToast(`已匯出 ${appState.records.length} 筆 ISO-2709 書目 (${finalBuffer.length} bytes)`, 'success');
+            } catch (err) {
+                console.error('匯出失敗:', err);
+                showToast('匯出 ISO-2709 檔案時發生錯誤', 'error');
+            }
+        }
+
+        /**
+         * =========================================================================
+         * 8. 全域事件繫結與初始化 (Event Bindings & Boot)
+         * =========================================================================
+         */
+        function bindGlobalEvents() {
+            // 字元編碼切換
+            const charsetSelect = document.getElementById('charsetSelect');
+            if (charsetSelect) {
+                charsetSelect.addEventListener('change', () => {
+                    appState.charset = charsetSelect.value;
+                    renderPreviewPanel();
+                    showToast(`已切換字元編碼為 ${appState.charset.toUpperCase()}`, 'info');
+                });
+            }
+
+            // 匯入檔案
+            const fileInput = document.getElementById('fileInput');
+            if (fileInput) {
+                fileInput.addEventListener('change', async (e) => {
+                    const file = e.target.files && e.target.files[0];
+                    if (!file) return;
+
+                    try {
+                        const arrayBuffer = await file.arrayBuffer();
+                        const uint8 = new Uint8Array(arrayBuffer);
+                        const parsed = parseISO2709Buffer(uint8, appState.charset);
+
+                        if (!parsed.length) {
+                            throw new Error('檔案中未偵測到有效的 ISO-2709 書目紀錄');
+                        }
+
+                        pushUndoSnapshot(`匯入檔案 ${file.name}`);
+                        appState.records = parsed;
+                        appState.activeRecordId = parsed[0].id;
+                        renderAll();
+                        showToast(`成功匯入 ${parsed.length} 筆書目 (${file.name})`, 'success');
+                    } catch (err) {
+                        console.error('匯入檔案失敗:', err);
+                        showToast(err.message || '解析 ISO-2709 檔案失敗', 'error');
+                    } finally {
+                        fileInput.value = '';
+                    }
+                });
+            }
+
+            // 載入範例
+            const btnLoadSample = document.getElementById('btnLoadSample');
+            if (btnLoadSample) {
+                btnLoadSample.addEventListener('click', () => {
+                    pushUndoSnapshot('載入範例書目');
+                    const samples = createSampleRecords();
+                    appState.records = samples;
+                    appState.activeRecordId = samples[0].id;
+                    renderAll();
+                    showToast('已載入 3 筆範例書目紀錄', 'success');
+                });
+            }
+
+            // 新增書目
+            const btnNewRecord = document.getElementById('btnNewRecord');
+            if (btnNewRecord) {
+                btnNewRecord.addEventListener('click', () => createNewRecord());
+            }
+
+            // 複製目前書目
+            const btnDuplicateRecord = document.getElementById('btnDuplicateRecord');
+            if (btnDuplicateRecord) {
+                btnDuplicateRecord.addEventListener('click', () => {
+                    const rec = getActiveRecord();
+                    if (!rec) return;
+                    pushUndoSnapshot('複製整筆書目');
+                    const cloned = JSON.parse(JSON.stringify(rec));
+                    cloned.id = uid();
+                    cloned.selected = false;
+                    cloned.fields.forEach(f => {
+                        f.id = uid();
+                        if (f.tag === '001' && f.isControl) {
+                            f.value = (f.value || '') + '-COPY';
+                        }
+                        if (f.subfields) f.subfields.forEach(s => { s.id = uid(); });
+                    });
+                    const idx = appState.records.findIndex(r => r.id === rec.id);
+                    appState.records.splice(idx + 1, 0, cloned);
+                    appState.activeRecordId = cloned.id;
+                    renderAll();
+                    showToast('已複製整筆書目紀錄', 'success');
+                });
+            }
+
+            // 刪除目前書目
+            const btnDeleteRecord = document.getElementById('btnDeleteRecord');
+            if (btnDeleteRecord) {
+                btnDeleteRecord.addEventListener('click', () => {
+                    const rec = getActiveRecord();
+                    if (!rec) return;
+                    pushUndoSnapshot('刪除書目紀錄');
+                    const idx = appState.records.findIndex(r => r.id === rec.id);
+                    appState.records.splice(idx, 1);
+                    appState.activeRecordId = appState.records[idx]?.id || appState.records[idx - 1]?.id || null;
+                    renderAll();
+                    showToast('已刪除書目紀錄', 'info');
+                });
+            }
+
+            // 復原與匯出
+            const btnUndo = document.getElementById('btnUndo');
+            if (btnUndo) btnUndo.addEventListener('click', performUndo);
+
+            const btnExport = document.getElementById('btnExport');
+            if (btnExport) btnExport.addEventListener('click', exportISO2709File);
+
+            // 快捷鍵 Ctrl+Z / Cmd+Z 復原
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                    const activeTag = document.activeElement ? document.activeElement.tagName : '';
+                    if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+                        e.preventDefault();
+                        performUndo();
+                    }
+                }
+            });
+
+            // 左側搜尋與勾選工具列
+            const searchInput = document.getElementById('recordSearchInput');
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    appState.searchQuery = searchInput.value;
+                    renderRecordList();
+                });
+            }
+
+            const setAllSelection = (selected) => {
+                appState.records.forEach(r => { r.selected = selected; });
+                renderRecordList();
+                updateBatchCounters();
+            };
+
+            document.getElementById('btnSelectAllSidebar')?.addEventListener('click', () => setAllSelection(true));
+            document.getElementById('btnClearSelSidebar')?.addEventListener('click', () => setAllSelection(false));
+            document.getElementById('batchSelectAllBtn')?.addEventListener('click', () => setAllSelection(true));
+            document.getElementById('batchClearSelBtn')?.addEventListener('click', () => setAllSelection(false));
+
+            // 快速條件勾選
+            document.getElementById('btnQuickSelectApply')?.addEventListener('click', () => {
+                const tagQ = (document.getElementById('quickSelectTag')?.value || '').trim();
+                const kwQ = (document.getElementById('quickSelectKeyword')?.value || '').trim().toLowerCase();
+                if (!tagQ && !kwQ) {
+                    showToast('請輸入欄號或關鍵字作為勾選條件', 'warning');
+                    return;
+                }
+                let matchedCount = 0;
+                appState.records.forEach(rec => {
+                    const hit = rec.fields.some(f => {
+                        if (tagQ && f.tag !== tagQ) return false;
+                        if (!kwQ) return true;
+                        const text = f.isControl
+                            ? (f.value || '')
+                            : (f.subfields || []).map(s => s.value).join(' ');
+                        return text.toLowerCase().includes(kwQ);
+                    });
+                    if (hit) {
+                        rec.selected = true;
+                        matchedCount++;
+                    }
+                });
+                renderRecordList();
+                updateBatchCounters();
+                showToast(`已勾選 ${matchedCount} 筆符合條件的書目`, 'success');
+            });
+
+            // 右側預覽分頁切換
+            document.querySelectorAll('.preview-tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    appState.previewTab = btn.dataset.previewTab;
+                    document.querySelectorAll('.preview-tab-btn').forEach(b => {
+                        if (b.dataset.previewTab === appState.previewTab) {
+                            b.className = 'preview-tab-btn px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-2xs';
+                        } else {
+                            b.className = 'preview-tab-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+                        }
+                    });
+                    renderPreviewPanel();
+                });
+            });
+
+            // 批次 Modal 開關
+            const batchModal = document.getElementById('batchModal');
+            document.getElementById('btnToggleBatch')?.addEventListener('click', () => {
+                updateBatchCounters();
+                batchModal?.classList.remove('hidden');
+            });
+            document.getElementById('btnCloseBatch')?.addEventListener('click', () => {
+                batchModal?.classList.add('hidden');
+            });
+
+            // 批次主分頁切換
+            document.querySelectorAll('.batch-tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const tab = btn.dataset.batchTab;
+                    appState.batchTab = tab;
+
+                    document.querySelectorAll('.batch-tab-btn').forEach(b => {
+                        if (b.dataset.batchTab === tab) {
+                            b.className = 'batch-tab-btn py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-indigo-600 text-indigo-700 flex items-center gap-1.5';
+                        } else {
+                            b.className = 'batch-tab-btn py-3 px-4 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5';
+                        }
+                    });
+
+                    document.getElementById('batchPanelAdd')?.classList.toggle('hidden', tab !== 'add');
+                    document.getElementById('batchPanelModify')?.classList.toggle('hidden', tab !== 'modify');
+                    document.getElementById('batchPanelDelete')?.classList.toggle('hidden', tab !== 'delete');
+                    document.getElementById('batchPanelCopy')?.classList.toggle('hidden', tab !== 'copy');
+                });
+            });
+
+            // 批次新增子模式切換
+            document.getElementById('batchAddModeField')?.addEventListener('click', () => {
+                appState.batchAddMode = 'field';
+                document.getElementById('batchAddModeField').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs';
+                document.getElementById('batchAddModeSubfield').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchAddFieldBox').classList.remove('hidden');
+                document.getElementById('batchAddSubfieldBox').classList.add('hidden');
+            });
+
+            document.getElementById('batchAddModeSubfield')?.addEventListener('click', () => {
+                appState.batchAddMode = 'subfield';
+                document.getElementById('batchAddModeSubfield').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs';
+                document.getElementById('batchAddModeField').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchAddSubfieldBox').classList.remove('hidden');
+                document.getElementById('batchAddFieldBox').classList.add('hidden');
+            });
+
+            // 批次修改子模式切換
+            document.getElementById('batchModModeText')?.addEventListener('click', () => {
+                appState.batchModMode = 'text';
+                document.getElementById('batchModModeText').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs';
+                document.getElementById('batchModModeMeta').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchModTextBox').classList.remove('hidden');
+                document.getElementById('batchModMetaBox').classList.add('hidden');
+            });
+
+            document.getElementById('batchModModeMeta')?.addEventListener('click', () => {
+                appState.batchModMode = 'meta';
+                document.getElementById('batchModModeMeta').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs';
+                document.getElementById('batchModModeText').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchModMetaBox').classList.remove('hidden');
+                document.getElementById('batchModTextBox').classList.add('hidden');
+            });
+
+            // 批次刪除子模式切換
+            document.getElementById('batchDelModeField')?.addEventListener('click', () => {
+                appState.batchDelMode = 'field';
+                document.getElementById('batchDelModeField').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-rose-700 shadow-xs';
+                document.getElementById('batchDelModeSubfield').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchDelFieldBox').classList.remove('hidden');
+                document.getElementById('batchDelSubfieldBox').classList.add('hidden');
+            });
+
+            document.getElementById('batchDelModeSubfield')?.addEventListener('click', () => {
+                appState.batchDelMode = 'subfield';
+                document.getElementById('batchDelModeSubfield').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-rose-700 shadow-xs';
+                document.getElementById('batchDelModeField').className = 'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900';
+                document.getElementById('batchDelSubfieldBox').classList.remove('hidden');
+                document.getElementById('batchDelFieldBox').classList.add('hidden');
+            });
+
+            // 模擬預覽 (Dry-Run)
+            document.getElementById('btnBatchDryRun')?.addEventListener('click', () => {
+                try {
+                    const cloned = JSON.parse(JSON.stringify(appState.records));
+                    const res = executeBatchMutation(cloned, true);
+                    renderDryRunResult(res);
+                } catch (err) {
+                    showToast(err.message || '模擬預覽失敗', 'warning');
+                }
+            });
+
+            // 正式套用批次變更
+            document.getElementById('btnBatchApply')?.addEventListener('click', () => {
+                try {
+                    const previewCopy = JSON.parse(JSON.stringify(appState.records));
+                    const res = executeBatchMutation(previewCopy, false);
+                    renderDryRunResult(res);
+
+                    pushUndoSnapshot(`批次處理 (${res.affectedRecords} 筆書目)`);
+                    appState.records = previewCopy;
+                    renderAll();
+                    showToast(`批次完成：影響 ${res.affectedRecords} 筆書目，共 ${res.totalOperations} 項變更`, 'success');
+                } catch (err) {
+                    showToast(err.message || '批次處理失敗', 'error');
+                }
+            });
+        }
+
+        // 初始化應用程式
+        window.addEventListener('DOMContentLoaded', () => {
+            bindGlobalEvents();
+            const samples = createSampleRecords();
+            appState.records = samples;
+            appState.activeRecordId = samples[0].id;
+            updateUndoButtonUI();
+            renderAll();
+        });
+    </script>
+</body>
+</html>
