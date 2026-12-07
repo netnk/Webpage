@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>網頁抓取 ➔ Oxford 3000 改寫工具</title>
+    <style>
+        :root {
+            --bg-body: #f5f7fa;
+            --text-main: #333333;
+            --bg-card: #ffffff;
+            --shadow-card: 0 4px 6px rgba(0, 0, 0, 0.05);
+            --text-heading: #1a202c;
+            --text-sub: #2d3748;
+            --text-hint: #718096;
+            --bg-input: #ffffff;
+            --border-input: #cbd5e0;
+            --border-divider: #e2e8f0;
+            --btn-primary-bg: #3182ce;
+            --btn-primary-hover: #2b6cb0;
+            --btn-disabled: #a0aec0;
+            --bg-control: #edf2f7;
+            --bg-control-hover: #e2e8f0;
+            --text-control: #4a5568;
+            --bg-control-active: #ffffff;
+            --text-control-active: #3182ce;
+            --bg-result: #faf9f6;
+            --text-result: #1a202c;
+            --text-status: #2b6cb0;
+            --text-error: #e53e3e;
+        }
+
+        [data-theme="dark"] {
+            --bg-body: #12151c;
+            --text-main: #e2e8f0;
+            --bg-card: #1a202c;
+            --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.4);
+            --text-heading: #f7fafc;
+            --text-sub: #edf2f7;
+            --text-hint: #a0aec0;
+            --bg-input: #2d3748;
+            --border-input: #4a5568;
+            --border-divider: #2d3748;
+            --btn-primary-bg: #4299e1;
+            --btn-primary-hover: #3182ce;
+            --btn-disabled: #4a5568;
+            --bg-control: #2d3748;
+            --bg-control-hover: #4a5568;
+            --text-control: #cbd5e0;
+            --bg-control-active: #4a5568;
+            --text-control-active: #90cdf4;
+            --bg-result: #171923;
+            --text-result: #e2e8f0;
+            --text-status: #63b3ed;
+            --text-error: #fc8181;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            max-width: 820px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+        .card {
+            background: var(--bg-card);
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: var(--shadow-card);
+            margin-bottom: 20px;
+            transition: background-color 0.25s ease, box-shadow 0.25s ease;
+        }
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .card-header h2 { margin: 0; color: var(--text-heading); font-size: 20px; }
+        .btn-theme {
+            background-color: var(--bg-control);
+            color: var(--text-sub);
+            border: 1px solid var(--border-input);
+            padding: 6px 12px;
+            font-size: 13px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            white-space: nowrap;
+            transition: background-color 0.2s;
+        }
+        .btn-theme:hover { background-color: var(--bg-control-hover); }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 14px; }
+        .hint { font-weight: normal; color: var(--text-hint); font-size: 12px; margin-left: 6px; }
+        input[type="password"], input[type="url"] {
+            width: 100%;
+            padding: 10px;
+            background-color: var(--bg-input);
+            color: var(--text-main);
+            border: 1px solid var(--border-input);
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 14px;
+            transition: background-color 0.25s, border-color 0.25s, color 0.25s;
+        }
+        input[type="password"]:focus, input[type="url"]:focus {
+            outline: none;
+            border-color: var(--btn-primary-bg);
+        }
+        .btn-primary {
+            background-color: var(--btn-primary-bg);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            margin-top: 10px;
+            transition: background-color 0.2s;
+        }
+        .btn-primary:hover { background-color: var(--btn-primary-hover); }
+        .btn-primary:disabled { background-color: var(--btn-disabled); cursor: not-allowed; }
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-divider);
+        }
+        .result-header h3 { margin: 0; font-size: 17px; color: var(--text-sub); }
+        .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+        .font-controls {
+            display: flex;
+            background: var(--bg-control);
+            padding: 3px;
+            border-radius: 6px;
+            border: 1px solid var(--border-input);
+        }
+        .btn-font {
+            background: transparent;
+            border: none;
+            padding: 4px 10px;
+            font-size: 13px;
+            font-weight: bold;
+            color: var(--text-control);
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .btn-font.active {
+            background: var(--bg-control-active);
+            color: var(--text-control-active);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+        }
+        .btn-copy {
+            background-color: var(--bg-control);
+            color: var(--text-sub);
+            border: 1px solid var(--border-input);
+            padding: 6px 12px;
+            font-size: 13px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .btn-copy:hover { background-color: var(--bg-control-hover); }
+        .result-box {
+            background-color: var(--bg-result);
+            color: var(--text-result);
+            border: 1px solid var(--border-divider);
+            padding: 24px 28px;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            min-height: 150px;
+            margin-top: 15px;
+            font-family: Georgia, "Times New Roman", -apple-system, BlinkMacSystemFont, sans-serif;
+            font-size: 18px;
+            line-height: 1.85;
+            letter-spacing: 0.015em;
+            word-spacing: 0.05em;
+            transition: background-color 0.25s, color 0.25s, border-color 0.25s;
+        }
+        .status { color: var(--text-status); font-weight: bold; }
+        .error { color: var(--text-error); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="card-header">
+        <h2>網頁內容擷取 ➔ Oxford 3000 改寫</h2>
+        <button id="themeToggle" class="btn-theme" title="切換深色／淺色模式">🌙 深色</button>
+    </div>
+    <div class="form-group">
+        <label for="authKey">MY_AUTH_KEY 驗證金鑰：<span class="hint">(自動儲存於本機瀏覽器)</span></label>
+        <input type="password" id="authKey" placeholder="輸入兩支 GAS 共用的 MY_AUTH_KEY">
+    </div>
+    <div class="form-group">
+        <label for="targetUrl">目標網頁網址 (URL)：</label>
+        <input type="url" id="targetUrl" placeholder="https://example.com">
+    </div>
+    <button id="runBtn" class="btn-primary">開始抓取並改寫</button>
+</div>
+
+<div class="card">
+    <div id="statusText" class="status">等待執行...</div>
+    <div class="result-header">
+        <h3>改寫結果 (Oxford 3000)</h3>
+        <div class="toolbar-actions">
+            <div class="font-controls" title="調整閱讀字體大小">
+                <button class="btn-font" data-size="15px">小</button>
+                <button class="btn-font active" data-size="18px">中</button>
+                <button class="btn-font" data-size="21px">大</button>
+                <button class="btn-font" data-size="25px">特大</button>
+            </div>
+            <button id="copyBtn" class="btn-copy">複製內容</button>
+        </div>
+    </div>
+    <div id="api2Result" class="result-box">尚未執行</div>
+</div>
+
+<script>
+    // ⚙️ 固定設定區：請在此填入你的兩支 GAS 部署網址
+const CONFIG = {
+        API_1_GAS_URL: "https://script.google.com/macros/s/AKfycbxrBgxYEd4QJu96s1WqMlg7RN4GCMctSTs_4Whsh1N-dnGx-qKBr0eCl-K7ICZ3erc8/exec",
+        API_2_GAS_URL: "https://script.google.com/macros/s/AKfycbz1e7I1kRirnEAUEz96P_e7KEpwoQTgLcrcNqdWf0ynwiG6qrcNYZeXhEZ8Q5Up65yvCA/exec"
+    };
+    const STORAGE_KEY = "gas_pipeline_my_auth_key";
+    const FONT_SIZE_KEY = "gas_pipeline_font_size";
+    const THEME_KEY = "gas_pipeline_theme";
+
+    document.addEventListener("DOMContentLoaded", function() {
+        const authKeyInput = document.getElementById("authKey");
+        const targetUrlInput = document.getElementById("targetUrl");
+        const runBtn = document.getElementById("runBtn");
+        const copyBtn = document.getElementById("copyBtn");
+        const statusText = document.getElementById("statusText");
+        const api2ResultBox = document.getElementById("api2Result");
+        const fontBtns = document.querySelectorAll(".btn-font");
+        const themeToggleBtn = document.getElementById("themeToggle");
+
+        // 0. 初始化並切換主題 (優先讀取本機記憶，否則跟隨系統設定)
+        function applyTheme(theme) {
+            if (theme === "dark") {
+                document.documentElement.setAttribute("data-theme", "dark");
+                themeToggleBtn.textContent = "☀️ 淺色";
+            } else {
+                document.documentElement.removeAttribute("data-theme");
+                themeToggleBtn.textContent = "🌙 深色";
+            }
+            localStorage.setItem(THEME_KEY, theme);
+        }
+
+        const savedTheme = localStorage.getItem(THEME_KEY);
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+
+        themeToggleBtn.addEventListener("click", () => {
+            const currentTheme = document.documentElement.getAttribute("data-theme");
+            applyTheme(currentTheme === "dark" ? "light" : "dark");
+        });
+
+        // 1. 載入記憶的金鑰與字體大小
+        const savedKey = localStorage.getItem(STORAGE_KEY);
+        if (savedKey) authKeyInput.value = savedKey;
+
+        const savedSize = localStorage.getItem(FONT_SIZE_KEY);
+        if (savedSize) applyFontSize(savedSize);
+
+        function applyFontSize(size) {
+            api2ResultBox.style.fontSize = size;
+            fontBtns.forEach(btn => {
+                btn.classList.toggle("active", btn.dataset.size === size);
+            });
+            localStorage.setItem(FONT_SIZE_KEY, size);
+        }
+
+        // 2. 綁定字體大小按鈕
+        fontBtns.forEach(btn => {
+            btn.addEventListener("click", () => applyFontSize(btn.dataset.size));
+        });
+
+        // 3. 綁定複製按鈕
+        copyBtn.addEventListener("click", () => {
+            const text = api2ResultBox.textContent;
+            if (!text || text === "尚未執行" || text === "處理中，請稍候...") return;
+            navigator.clipboard.writeText(text).then(() => {
+                copyBtn.textContent = "已複製！";
+                setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1500);
+            });
+        });
+
+        // 4. 綁定主執行流程
+        runBtn.addEventListener("click", async () => {
+            const authKey = authKeyInput.value.trim();
+            const targetUrl = targetUrlInput.value.trim();
+
+            if (CONFIG.API_1_GAS_URL.includes("請替換") || CONFIG.API_2_GAS_URL.includes("請替換")) {
+                alert("請先在程式碼的 CONFIG 區塊中填入真實的兩支 GAS 網址！");
+                return;
+            }
+            if (!authKey || !targetUrl) {
+                alert("請填寫 MY_AUTH_KEY 與目標網頁 URL！");
+                return;
+            }
+
+            localStorage.setItem(STORAGE_KEY, authKey);
+            runBtn.disabled = true;
+            api2ResultBox.textContent = "處理中，請稍候...";
+            statusText.className = "status";
+
+            try {
+                // 步驟 1：呼叫 API 1 抓取網頁
+                statusText.textContent = "⏳ 步驟 1/2：正在抓取網頁內容...";
+                const api1Endpoint = new URL(CONFIG.API_1_GAS_URL);
+                api1Endpoint.searchParams.set("key", authKey);
+
+                const res1 = await fetch(api1Endpoint.toString(), {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({ url: targetUrl })
+                });
+                const data1 = await res1.json();
+
+                if (!data1.success) {
+                    throw new Error("API 1 錯誤：" + (data1.error || "未知錯誤"));
+                }
+
+                const title = data1.data.title || "無標題";
+                const content = data1.data.content || "";
+                if (!content) {
+                    throw new Error("抓取到的網頁內容為空，無法進行改寫。");
+                }
+
+                // 步驟 2：呼叫 API 2 進行改寫
+                statusText.textContent = "⏳ 步驟 2/2：網頁抓取成功！正在進行 Oxford 3000 改寫...";
+                const res2 = await fetch(CONFIG.API_2_GAS_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({
+                        authKey: authKey,
+                        text: title + "\n\n" + content
+                    })
+                });
+                const data2 = await res2.json();
+
+                if (data2.status !== "success") {
+                    throw new Error("API 2 錯誤：" + (data2.error || data2.message || "未知錯誤"));
+                }
+
+                // 步驟 3：顯示最終結果
+                api2ResultBox.textContent = data2.translation;
+                statusText.textContent = "✅ 完成！";
+
+            } catch (err) {
+                console.error(err);
+                statusText.className = "error";
+                statusText.textContent = "❌ 執行中斷：" + err.message;
+                api2ResultBox.textContent = "執行失敗，請檢查上方錯誤訊息。";
+            } finally {
+                runBtn.disabled = false;
+            }
+        });
+    });
+</script>
+</body>
+</html>
