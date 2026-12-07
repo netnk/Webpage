@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>網頁抓取 ➔ Oxford 3000 改寫工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
         :root {
             --bg-body: #f5f7fa;
@@ -26,6 +27,10 @@
             --text-control-active: #3182ce;
             --bg-result: #faf9f6;
             --text-result: #1a202c;
+            --bg-quote: #f1efe9;
+            --border-quote: #3182ce;
+            --bg-code: #edf2f7;
+            --text-link: #2b6cb0;
             --text-status: #2b6cb0;
             --text-error: #e53e3e;
         }
@@ -51,6 +56,10 @@
             --text-control-active: #90cdf4;
             --bg-result: #171923;
             --text-result: #e2e8f0;
+            --bg-quote: #232838;
+            --border-quote: #63b3ed;
+            --bg-code: #2d3748;
+            --text-link: #63b3ed;
             --text-status: #63b3ed;
             --text-error: #fc8181;
         }
@@ -183,7 +192,6 @@
             border: 1px solid var(--border-divider);
             padding: 24px 28px;
             border-radius: 8px;
-            white-space: pre-wrap;
             min-height: 150px;
             margin-top: 15px;
             font-family: Georgia, "Times New Roman", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -193,6 +201,55 @@
             word-spacing: 0.05em;
             transition: background-color 0.25s, color 0.25s, border-color 0.25s;
         }
+        .result-box.raw-mode {
+            white-space: pre-wrap;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 15px;
+            line-height: 1.7;
+        }
+        .result-box.placeholder-mode {
+            white-space: pre-wrap;
+        }
+        .result-box > :first-child { margin-top: 0; }
+        .result-box > :last-child { margin-bottom: 0; }
+        .result-box h1, .result-box h2, .result-box h3, .result-box h4 {
+            color: var(--text-heading);
+            line-height: 1.35;
+            margin-top: 1.4em;
+            margin-bottom: 0.6em;
+        }
+        .result-box h1 { font-size: 1.55em; border-bottom: 1px solid var(--border-divider); padding-bottom: 0.3em; }
+        .result-box h2 { font-size: 1.32em; }
+        .result-box h3 { font-size: 1.15em; }
+        .result-box p { margin: 0 0 1em; }
+        .result-box ul, .result-box ol { margin: 0 0 1.1em; padding-left: 1.6em; }
+        .result-box li { margin-bottom: 0.4em; }
+        .result-box blockquote {
+            margin: 1.1em 0;
+            padding: 0.7em 1.1em;
+            background: var(--bg-quote);
+            border-left: 4px solid var(--border-quote);
+            border-radius: 0 6px 6px 0;
+        }
+        .result-box code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.88em;
+            background: var(--bg-code);
+            padding: 0.15em 0.4em;
+            border-radius: 4px;
+        }
+        .result-box pre {
+            background: var(--bg-code);
+            padding: 14px 16px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 1.1em 0;
+        }
+        .result-box pre code {
+            background: transparent;
+            padding: 0;
+        }
+        .result-box a { color: var(--text-link); text-decoration: underline; }
         .status { color: var(--text-status); font-weight: bold; }
         .error { color: var(--text-error); font-weight: bold; }
     </style>
@@ -201,7 +258,7 @@
 
 <div class="card">
     <div class="card-header">
-        <h2>網頁內容擷取 ➔ Oxford 3000 改寫 v3</h2>
+        <h2>網頁內容擷取 ➔ Oxford 3000 改寫</h2>
         <button id="themeToggle" class="btn-theme" title="切換深色／淺色模式">🌙 深色</button>
     </div>
     <div class="form-group">
@@ -226,35 +283,38 @@
                 <button class="btn-font" data-size="21px">大</button>
                 <button class="btn-font" data-size="25px">特大</button>
             </div>
+            <button id="viewModeBtn" class="btn-action" title="切換 Markdown 渲染與原始碼檢視">檢視：MD 渲染</button>
             <button id="copyBtn" class="btn-action">複製內容</button>
             <button id="downloadTxtBtn" class="btn-action" title="下載純文字檔">下載 .txt</button>
             <button id="downloadMdBtn" class="btn-action" title="下載 Markdown 筆記檔">下載 .md</button>
         </div>
     </div>
-    <div id="api2Result" class="result-box">尚未執行</div>
+    <div id="api2Result" class="result-box placeholder-mode">尚未執行</div>
 </div>
 
 <script>
     // ⚙️ 固定設定區：請在此填入你的兩支 GAS 部署網址
     const CONFIG = {
         API_1_GAS_URL: "https://script.google.com/macros/s/AKfycbxrBgxYEd4QJu96s1WqMlg7RN4GCMctSTs_4Whsh1N-dnGx-qKBr0eCl-K7ICZ3erc8/exec",
-        API_2_GAS_URL: "https://script.google.com/macros/s/AKfycbzXhT2zeMm8usEq5bYfkibrMuUfMd-f4-a3dpkzDcY0okUO3OdJjqSQiwuSdt0KE7sFTA/exec"
+        API_2_GAS_URL: "https://script.google.com/macros/s/AKfycby4W2fHTF44cjtvP_04qtSn027VBQ2sNGmrwQ0gKmETlgzsqYX8etFzDgwxErgL1yk4rg/exec"
     };
 
     const STORAGE_KEY = "gas_pipeline_my_auth_key";
     const FONT_SIZE_KEY = "gas_pipeline_font_size";
     const THEME_KEY = "gas_pipeline_theme";
 
-    const PLACEHOLDER_TEXTS = [
-        "尚未執行",
-        "處理中，請稍候...",
-        "執行失敗，請檢查上方錯誤訊息。"
-    ];
+    if (typeof marked !== "undefined") {
+        marked.setOptions({
+            breaks: true,
+            gfm: true
+        });
+    }
 
     document.addEventListener("DOMContentLoaded", function() {
         const authKeyInput = document.getElementById("authKey");
         const targetUrlInput = document.getElementById("targetUrl");
         const runBtn = document.getElementById("runBtn");
+        const viewModeBtn = document.getElementById("viewModeBtn");
         const copyBtn = document.getElementById("copyBtn");
         const downloadTxtBtn = document.getElementById("downloadTxtBtn");
         const downloadMdBtn = document.getElementById("downloadMdBtn");
@@ -263,6 +323,9 @@
         const fontBtns = document.querySelectorAll(".btn-font");
         const themeToggleBtn = document.getElementById("themeToggle");
 
+        let rawResultText = "";
+        let hasValidResult = false;
+        let isRawView = false;
         let lastFetchedUrl = "";
 
         // 0. 初始化並切換主題
@@ -306,18 +369,37 @@
             btn.addEventListener("click", () => applyFontSize(btn.dataset.size));
         });
 
-        // 取得有效結果文字的輔助函式
-        function getValidResultText() {
-            const text = api2ResultBox.textContent.trim();
-            if (!text || PLACEHOLDER_TEXTS.includes(text)) {
-                return null;
-            }
-            return text;
+        // 渲染或顯示狀態訊息
+        function setPlaceholderMessage(msg) {
+            hasValidResult = false;
+            rawResultText = "";
+            api2ResultBox.classList.remove("raw-mode");
+            api2ResultBox.classList.add("placeholder-mode");
+            api2ResultBox.textContent = msg;
         }
 
-        // 產生安全檔名（取第一行作為標題）
+        function renderResult() {
+            if (!hasValidResult) return;
+            api2ResultBox.classList.remove("placeholder-mode");
+            if (isRawView || typeof marked === "undefined") {
+                api2ResultBox.classList.add("raw-mode");
+                api2ResultBox.textContent = rawResultText;
+                viewModeBtn.textContent = "檢視：MD 原始碼";
+            } else {
+                api2ResultBox.classList.remove("raw-mode");
+                api2ResultBox.innerHTML = marked.parse(rawResultText);
+                viewModeBtn.textContent = "檢視：MD 渲染";
+            }
+        }
+
+        viewModeBtn.addEventListener("click", () => {
+            isRawView = !isRawView;
+            renderResult();
+        });
+
+        // 產生安全檔名（取第一行並移除 Markdown 符號與非法字元）
         function buildSafeFilename(text, ext) {
-            const firstLine = text.split("\n")[0].trim();
+            const firstLine = text.split("\n")[0].replace(/^#+\s*/, "").trim();
             const cleanTitle = firstLine
                 .replace(/[\\/:*?"<>|]/g, "")
                 .replace(/\s+/g, " ")
@@ -342,44 +424,53 @@
 
         // 3. 綁定複製與下載按鈕
         copyBtn.addEventListener("click", () => {
-            const text = getValidResultText();
-            if (!text) return;
-            navigator.clipboard.writeText(text).then(() => {
+            if (!hasValidResult || !rawResultText) return;
+            navigator.clipboard.writeText(rawResultText).then(() => {
                 copyBtn.textContent = "已複製！";
                 setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1500);
             });
         });
 
         downloadTxtBtn.addEventListener("click", () => {
-            const text = getValidResultText();
-            if (!text) {
+            if (!hasValidResult || !rawResultText) {
                 alert("目前沒有可下載的改寫內容。");
                 return;
             }
             const sourceUrl = lastFetchedUrl || targetUrlInput.value.trim();
-            const txtContent = sourceUrl ? `${text}\n\n---\nSource: ${sourceUrl}\n` : text;
-            triggerDownload(txtContent, buildSafeFilename(text, "txt"), "text/plain");
+            const txtContent = sourceUrl ? `${rawResultText}\n\n---\nSource: ${sourceUrl}\n` : rawResultText;
+            triggerDownload(txtContent, buildSafeFilename(rawResultText, "txt"), "text/plain");
         });
 
         downloadMdBtn.addEventListener("click", () => {
-            const text = getValidResultText();
-            if (!text) {
+            if (!hasValidResult || !rawResultText) {
                 alert("目前沒有可下載的改寫內容。");
                 return;
             }
-            const lines = text.split("\n");
-            const title = lines[0].trim();
-            const body = lines.slice(1).join("\n").trim();
             const sourceUrl = lastFetchedUrl || targetUrlInput.value.trim();
             const dateStr = new Date().toLocaleDateString("zh-TW");
+            const trimmed = rawResultText.trim();
+            const hasHeading = /^#\s+/.test(trimmed);
 
-            let mdContent = `# ${title}\n\n`;
-            if (sourceUrl) {
-                mdContent += `> **Source:** [${sourceUrl}](${sourceUrl})  \n> **Date:** ${dateStr} (Oxford 3000 Rewrite)\n\n---\n\n`;
+            let mdContent = "";
+            if (!hasHeading) {
+                const lines = trimmed.split("\n");
+                const title = lines[0].trim();
+                const body = lines.slice(1).join("\n").trim();
+                mdContent = `# ${title}\n\n`;
+                if (sourceUrl) {
+                    mdContent += `> **Source:** [${sourceUrl}](${sourceUrl})  \n> **Date:** ${dateStr} (Oxford 3000 Rewrite)\n\n---\n\n`;
+                }
+                mdContent += `${body}\n`;
+            } else {
+                mdContent = trimmed;
+                if (sourceUrl) {
+                    mdContent += `\n\n---\n> **Source:** [${sourceUrl}](${sourceUrl})  \n> **Date:** ${dateStr} (Oxford 3000 Rewrite)\n`;
+                } else {
+                    mdContent += "\n";
+                }
             }
-            mdContent += `${body}\n`;
 
-            triggerDownload(mdContent, buildSafeFilename(text, "md"), "text/markdown");
+            triggerDownload(mdContent, buildSafeFilename(rawResultText, "md"), "text/markdown");
         });
 
         // 4. 綁定主執行流程
@@ -398,7 +489,7 @@
 
             localStorage.setItem(STORAGE_KEY, authKey);
             runBtn.disabled = true;
-            api2ResultBox.textContent = "處理中，請稍候...";
+            setPlaceholderMessage("處理中，請稍候...");
             statusText.className = "status";
 
             try {
@@ -442,14 +533,16 @@
 
                 // 步驟 3：顯示最終結果
                 lastFetchedUrl = targetUrl;
-                api2ResultBox.textContent = data2.translation;
+                rawResultText = data2.translation || "";
+                hasValidResult = true;
+                renderResult();
                 statusText.textContent = "✅ 完成！";
 
             } catch (err) {
                 console.error(err);
                 statusText.className = "error";
                 statusText.textContent = "❌ 執行中斷：" + err.message;
-                api2ResultBox.textContent = "執行失敗，請檢查上方錯誤訊息。";
+                setPlaceholderMessage("執行失敗，請檢查上方錯誤訊息。");
             } finally {
                 runBtn.disabled = false;
             }
