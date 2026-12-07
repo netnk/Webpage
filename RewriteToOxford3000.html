@@ -137,7 +137,12 @@
             border-bottom: 1px solid var(--border-divider);
         }
         .result-header h3 { margin: 0; font-size: 17px; color: var(--text-sub); }
-        .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+        .toolbar-actions {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
         .font-controls {
             display: flex;
             background: var(--bg-control);
@@ -160,7 +165,7 @@
             color: var(--text-control-active);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
         }
-        .btn-copy {
+        .btn-action {
             background-color: var(--bg-control);
             color: var(--text-sub);
             border: 1px solid var(--border-input);
@@ -169,8 +174,9 @@
             border-radius: 6px;
             cursor: pointer;
             font-weight: bold;
+            transition: background-color 0.2s;
         }
-        .btn-copy:hover { background-color: var(--bg-control-hover); }
+        .btn-action:hover { background-color: var(--bg-control-hover); }
         .result-box {
             background-color: var(--bg-result);
             color: var(--text-result);
@@ -220,7 +226,9 @@
                 <button class="btn-font" data-size="21px">大</button>
                 <button class="btn-font" data-size="25px">特大</button>
             </div>
-            <button id="copyBtn" class="btn-copy">複製內容</button>
+            <button id="copyBtn" class="btn-action">複製內容</button>
+            <button id="downloadTxtBtn" class="btn-action" title="下載純文字檔">下載 .txt</button>
+            <button id="downloadMdBtn" class="btn-action" title="下載 Markdown 筆記檔">下載 .md</button>
         </div>
     </div>
     <div id="api2Result" class="result-box">尚未執行</div>
@@ -228,25 +236,36 @@
 
 <script>
     // ⚙️ 固定設定區：請在此填入你的兩支 GAS 部署網址
-const CONFIG = {
+    const CONFIG = {
         API_1_GAS_URL: "https://script.google.com/macros/s/AKfycbxrBgxYEd4QJu96s1WqMlg7RN4GCMctSTs_4Whsh1N-dnGx-qKBr0eCl-K7ICZ3erc8/exec",
         API_2_GAS_URL: "https://script.google.com/macros/s/AKfycbz1e7I1kRirnEAUEz96P_e7KEpwoQTgLcrcNqdWf0ynwiG6qrcNYZeXhEZ8Q5Up65yvCA/exec"
     };
+
     const STORAGE_KEY = "gas_pipeline_my_auth_key";
     const FONT_SIZE_KEY = "gas_pipeline_font_size";
     const THEME_KEY = "gas_pipeline_theme";
+
+    const PLACEHOLDER_TEXTS = [
+        "尚未執行",
+        "處理中，請稍候...",
+        "執行失敗，請檢查上方錯誤訊息。"
+    ];
 
     document.addEventListener("DOMContentLoaded", function() {
         const authKeyInput = document.getElementById("authKey");
         const targetUrlInput = document.getElementById("targetUrl");
         const runBtn = document.getElementById("runBtn");
         const copyBtn = document.getElementById("copyBtn");
+        const downloadTxtBtn = document.getElementById("downloadTxtBtn");
+        const downloadMdBtn = document.getElementById("downloadMdBtn");
         const statusText = document.getElementById("statusText");
         const api2ResultBox = document.getElementById("api2Result");
         const fontBtns = document.querySelectorAll(".btn-font");
         const themeToggleBtn = document.getElementById("themeToggle");
 
-        // 0. 初始化並切換主題 (優先讀取本機記憶，否則跟隨系統設定)
+        let lastFetchedUrl = "";
+
+        // 0. 初始化並切換主題
         function applyTheme(theme) {
             if (theme === "dark") {
                 document.documentElement.setAttribute("data-theme", "dark");
@@ -287,14 +306,80 @@ const CONFIG = {
             btn.addEventListener("click", () => applyFontSize(btn.dataset.size));
         });
 
-        // 3. 綁定複製按鈕
+        // 取得有效結果文字的輔助函式
+        function getValidResultText() {
+            const text = api2ResultBox.textContent.trim();
+            if (!text || PLACEHOLDER_TEXTS.includes(text)) {
+                return null;
+            }
+            return text;
+        }
+
+        // 產生安全檔名（取第一行作為標題）
+        function buildSafeFilename(text, ext) {
+            const firstLine = text.split("\n")[0].trim();
+            const cleanTitle = firstLine
+                .replace(/[\\/:*?"<>|]/g, "")
+                .replace(/\s+/g, " ")
+                .slice(0, 60)
+                .trim();
+            const baseName = cleanTitle || `oxford3000_${new Date().toISOString().slice(0, 10)}`;
+            return `${baseName}.${ext}`;
+        }
+
+        // 觸發檔案下載
+        function triggerDownload(content, filename, mimeType) {
+            const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // 3. 綁定複製與下載按鈕
         copyBtn.addEventListener("click", () => {
-            const text = api2ResultBox.textContent;
-            if (!text || text === "尚未執行" || text === "處理中，請稍候...") return;
+            const text = getValidResultText();
+            if (!text) return;
             navigator.clipboard.writeText(text).then(() => {
                 copyBtn.textContent = "已複製！";
                 setTimeout(() => { copyBtn.textContent = "複製內容"; }, 1500);
             });
+        });
+
+        downloadTxtBtn.addEventListener("click", () => {
+            const text = getValidResultText();
+            if (!text) {
+                alert("目前沒有可下載的改寫內容。");
+                return;
+            }
+            const sourceUrl = lastFetchedUrl || targetUrlInput.value.trim();
+            const txtContent = sourceUrl ? `${text}\n\n---\nSource: ${sourceUrl}\n` : text;
+            triggerDownload(txtContent, buildSafeFilename(text, "txt"), "text/plain");
+        });
+
+        downloadMdBtn.addEventListener("click", () => {
+            const text = getValidResultText();
+            if (!text) {
+                alert("目前沒有可下載的改寫內容。");
+                return;
+            }
+            const lines = text.split("\n");
+            const title = lines[0].trim();
+            const body = lines.slice(1).join("\n").trim();
+            const sourceUrl = lastFetchedUrl || targetUrlInput.value.trim();
+            const dateStr = new Date().toLocaleDateString("zh-TW");
+
+            let mdContent = `# ${title}\n\n`;
+            if (sourceUrl) {
+                mdContent += `> **Source:** [${sourceUrl}](${sourceUrl})  \n> **Date:** ${dateStr} (Oxford 3000 Rewrite)\n\n---\n\n`;
+            }
+            mdContent += `${body}\n`;
+
+            triggerDownload(mdContent, buildSafeFilename(text, "md"), "text/markdown");
         });
 
         // 4. 綁定主執行流程
@@ -356,6 +441,7 @@ const CONFIG = {
                 }
 
                 // 步驟 3：顯示最終結果
+                lastFetchedUrl = targetUrl;
                 api2ResultBox.textContent = data2.translation;
                 statusText.textContent = "✅ 完成！";
 
